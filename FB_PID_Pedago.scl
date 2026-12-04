@@ -1,0 +1,95 @@
+FUNCTION_BLOCK "FB_PID_Pedago"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+// PID forme standard : u = Kp * [ e + 1/Ti * integrale(e) + Td * de/dt ]
+// A appeler dans un OB d'alarme cyclique de periode Ts (ex. OB30 a 100 ms)
+   VAR_INPUT
+      Consigne : Real;   // SP, en unite physique (degC)
+      Mesure : Real;   // PV, meme unite
+      Kp : Real := 2.0;   // gain proportionnel (%/degC)
+      Ti : Real := 20.0;   // temps d'integrale (s) ; 0 = pas d'action I
+      Td : Real := 2.0;   // temps de derivee (s) ; 0 = pas d'action D
+      N : Real := 5.0;   // filtre de D : constante de temps Td/N ; 0 = sans filtre
+      Ts : Real := 0.1;   // periode d'appel (s) = periode de l'OB
+      SortieMin : Real := 0.0;   // limites de la commande (%)
+      SortieMax : Real := 100.0;
+      Manuel : Bool;   // TRUE = sortie imposee
+      SortieManu : Real;   // sortie en mode manuel (%)
+   END_VAR
+
+   VAR_OUTPUT
+      Sortie : Real;   // commande u (%)
+      Ecart : Real;   // e = SP - PV
+      ActionP : Real;
+      ActionI : Real;
+      ActionD : Real;
+      Sature : Bool;   // TRUE si la sortie est en butee
+   END_VAR
+
+   VAR
+      statI : Real;   // memoire de l'integrale (%)
+      statD : Real;   // memoire de la derivee filtree (%)
+      statPvPrec : Real;   // mesure du cycle precedent
+      statPremier : Bool := TRUE;
+   END_VAR
+
+   VAR_TEMP
+      tmpTf : Real;
+      tmpI : Real;
+      tmpU : Real;
+   END_VAR
+
+
+BEGIN
+	// 1. Ecart (chauffage : la sortie monte quand la mesure est sous la consigne)
+	#Ecart := #Consigne - #Mesure;
+
+	// 2. Premier appel : on part de la mesure actuelle
+	IF #statPremier THEN
+	    #statPvPrec := #Mesure;
+	    #statPremier := FALSE;
+	END_IF;
+
+	// 3. Action P
+	#ActionP := #Kp * #Ecart;
+
+	// 4. Action D filtree, calculee sur la mesure (pas de coup de derivee)
+	IF #Td > 0.0 THEN
+	    #tmpTf := 0.0;
+	    IF #N > 0.0 THEN
+	        #tmpTf := #Td / #N;
+	    END_IF;
+	    #statD := (#tmpTf * #statD - #Kp * #Td * (#Mesure - #statPvPrec)) / (#tmpTf + #Ts);
+	ELSE
+	    #statD := 0.0;
+	END_IF;
+	#statPvPrec := #Mesure;
+	#ActionD := #statD;
+
+	// 5. Mode manuel : sortie imposee, integrale recalee pour une reprise sans a-coup
+	IF #Manuel THEN
+	    #Sortie := LIMIT(MN := #SortieMin, IN := #SortieManu, MX := #SortieMax);
+	    #statI := #Sortie - #ActionP - #ActionD;
+	    #ActionI := #statI;
+	    #Sature := FALSE;
+	    RETURN;
+	END_IF;
+
+	// 6. Action I avec anti-windup par blocage
+	#tmpI := #statI;
+	IF #Ti > 0.0 THEN
+	    #tmpI := #statI + #Kp * #Ts / #Ti * #Ecart;
+	END_IF;
+	#tmpU := #ActionP + #tmpI + #ActionD;
+	IF (#tmpU > #SortieMax AND #Ecart > 0.0) OR (#tmpU < #SortieMin AND #Ecart < 0.0) THEN
+	    #tmpU := #ActionP + #statI + #ActionD;   // sortie en butee : on n'integre pas ce cycle
+	ELSE
+	    #statI := #tmpI;
+	END_IF;
+	#ActionI := #statI;
+
+	// 7. Limites de la commande
+	#Sortie := LIMIT(MN := #SortieMin, IN := #tmpU, MX := #SortieMax);
+	#Sature := #Sortie <> #tmpU;
+
+END_FUNCTION_BLOCK
