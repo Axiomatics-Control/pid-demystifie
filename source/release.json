@@ -1,12 +1,20 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "date": "2026-12-05",
   "notes": [
-    "Mises à jour comme sur l'App Store : un bandeau « Mise à jour disponible » et un bouton « Mettre à jour »",
-    "Fenêtre « À propos » : version installée, notes de version, recherche manuelle de mise à jour",
-    "Ta progression et tes réglages sont conservés à chaque mise à jour"
+    "Le bouton « Version » est maintenant en haut de l'écran, sous le titre : notes de version et recherche de mise à jour en un geste",
+    "Un point orange sur ce bouton signale une mise à jour en attente"
   ],
   "history": [
+    {
+      "version": "1.1.0",
+      "date": "2026-12-05",
+      "notes": [
+        "Mises à jour comme sur l'App Store : un bandeau « Mise à jour disponible » et un bouton « Mettre à jour »",
+        "Fenêtre « À propos » : version installée, notes de version, recherche manuelle de mise à jour",
+        "Ta progression et tes réglages sont conservés à chaque mise à jour"
+      ]
+    },
     {
       "version": "1.0.0",
       "date": "2026-12-04",

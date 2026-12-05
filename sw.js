@@ -1,8 +1,8 @@
-// Service worker du PID démystifié, version 1.1.0
+// Service worker du PID démystifié, version 1.1.1
 // Hors ligne : tout est servi depuis le cache de la version installée.
 // Mise à jour : la nouvelle version se télécharge en arrière-plan et attend
 // que l'utilisateur appuie sur « Mettre à jour » (message SKIP_WAITING).
-const CACHE = 'pid-1.1.0-e1ceb2ad';
+const CACHE = 'pid-1.1.1-2a38e399';
 const FILES = ["./", "index.html", "manifest.webmanifest", "FB_PID_Pedago.scl", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "icons/favicon-32.png", "fonts/geist-400.woff2", "fonts/geist-500.woff2", "fonts/geist-600.woff2", "fonts/geist-700.woff2", "fonts/geist-mono-500.woff2", "fonts/geist-mono-600.woff2", "fonts/noto-sans-math.woff2"];
 self.addEventListener('install', e => {
   e.waitUntil((async () => {

@@ -53,7 +53,8 @@ math{font-family:"Noto Sans Math","STIX Two Math","Cambria Math",math;font-size:
 .top{padding:22px max(4vw,16px) 4px;display:flex;flex-wrap:wrap;gap:14px 40px;align-items:end;justify-content:space-between}
 .top h1{font-size:clamp(32px,4.6vw,48px)}
 .top p{margin:8px 0 0;color:var(--mut);max-width:56ch}
-.instb{margin-top:12px;min-height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--pv);color:#fff;font-weight:600;font-size:15px;cursor:pointer}
+.hbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.instb{min-height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--pv);color:#fff;font-weight:600;font-size:15px;cursor:pointer}
 .ihint{font-size:15px;color:var(--ink)!important;background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:10px 14px}
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 22px;font-size:14px;line-height:1.3;flex:0 1 460px}
 .trio b{display:block;font-size:26px;line-height:1;margin-bottom:2px}
@@ -66,14 +67,14 @@ math{font-family:"Noto Sans Math","STIX Two Math","Cambria Math",math;font-size:
 .nav .st{color:var(--pv);margin-left:5px}
 .nav .score{flex:none;margin-left:8px;color:var(--mut);font-size:14px;white-space:nowrap}
 .nav .score b{color:var(--pv)}
-.ver{flex:none;margin-left:6px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--rule);background:transparent;color:var(--mut);font-size:14px;cursor:pointer;position:relative;white-space:nowrap}
+.ver{flex:none;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--rule);background:transparent;color:var(--mut);font-size:14px;cursor:pointer;position:relative;white-space:nowrap}
 .ver .dot{position:absolute;top:7px;right:5px;width:10px;height:10px;border-radius:50%;background:var(--pv)}
 </style>
 <header class="top">
   <div>
     <h1>Le PID démystifié</h1>
     <p>Un four, un automate, trois actions. Bouge un réglage : les courbes et le calcul de l'automate suivent en direct.</p>
-    <button type="button" class="instb" id="inst" hidden>Installer l'application</button>
+    <div class="hbtns"><button type="button" class="instb" id="inst" hidden>Installer l'application</button><button type="button" class="ver app-only" id="verBtn" hidden aria-label="Version, notes de version et mises à jour">Version <span id="verTxt">1.0.0</span><i class="dot" hidden></i></button></div>
     <p class="ihint" id="ihint" hidden><b>iPhone, iPad :</b> ouvre cette page dans Safari, touche le bouton Partager (le carré avec une flèche), puis « Sur l'écran d'accueil ». <b>PC Windows :</b> dans Edge ou Chrome, menu ⋯ → Applications → « Installer ce site en tant qu'application ».</p>
   </div>
   <div class="trio" aria-label="Les trois actions du PID">
@@ -93,7 +94,6 @@ math{font-family:"Noto Sans Math","STIX Two Math","Cambria Math",math;font-size:
   <button type="button" data-go="7">8 Bac à sable<span class="st"></span></button>
   <button type="button" data-go="8">9 Le PID en SCL<span class="st"></span></button>
   <span class="score" id="score"><b>★ 0</b> / 9 défis</span>
-  <button type="button" class="ver app-only" id="verBtn" hidden aria-label="Version et mises à jour">v<span id="verTxt">1.0.0</span><i class="dot" hidden></i></button>
 </nav>
 
 <style>
@@ -1256,7 +1256,7 @@ go(h0>=0?h0:0,false);
 </script>
 <script>
 {
-const APP={"version": "1.1.0", "date": "2026-12-05"},LOG=[{"version": "1.1.0", "date": "2026-12-05", "notes": ["Mises à jour comme sur l'App Store : un bandeau « Mise à jour disponible » et un bouton « Mettre à jour »", "Fenêtre « À propos » : version installée, notes de version, recherche manuelle de mise à jour", "Ta progression et tes réglages sont conservés à chaque mise à jour"]}, {"version": "1.0.0", "date": "2026-12-04", "notes": ["Première version : 9 chapitres, du four à la main au bloc SCL", "Courbes en direct, calcul de l'automate pas à pas, défis", "Fonctionne hors ligne, installable sur iPhone, iPad et Windows"]}];
+const APP={"version": "1.1.1", "date": "2026-12-05"},LOG=[{"version": "1.1.1", "date": "2026-12-05", "notes": ["Le bouton « Version » est maintenant en haut de l'écran, sous le titre : notes de version et recherche de mise à jour en un geste", "Un point orange sur ce bouton signale une mise à jour en attente"]}, {"version": "1.1.0", "date": "2026-12-05", "notes": ["Mises à jour comme sur l'App Store : un bandeau « Mise à jour disponible » et un bouton « Mettre à jour »", "Fenêtre « À propos » : version installée, notes de version, recherche manuelle de mise à jour", "Ta progression et tes réglages sont conservés à chaque mise à jour"]}, {"version": "1.0.0", "date": "2026-12-04", "notes": ["Première version : 9 chapitres, du four à la main au bloc SCL", "Courbes en direct, calcul de l'automate pas à pas, défis", "Fonctionne hors ligne, installable sur iPhone, iPad et Windows"]}];
 const q=s=>document.querySelector(s);
 const cmp=(a,b)=>{const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<3;i++){const d=(x[i]||0)-(y[i]||0);if(d)return d}return 0};
 const fd=d=>{try{return new Date(d+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})}catch(e){return d}};
