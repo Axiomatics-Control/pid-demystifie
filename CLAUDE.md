@@ -17,6 +17,14 @@ Propriétaire : Ahmeth (AXIOMATICS CONTROL). Langue de l'interface et des échan
 - `icons/`, `fonts/` : fichiers statiques, polices embarquées pour le hors ligne.
 - Racine : fichiers générés. Ne jamais les modifier à la main, toujours passer par `build.py`.
 
+## Attention : même domaine que l'Atelier conception BT
+
+L'Atelier conception BT est publié sur le même domaine (axiomatics-control.github.io/atelier-conception-bt/).
+- L'`id` du manifeste doit rester `/pid-demystifie/`. Jamais `./` : Chrome et Edge le résolvent à la racine
+  du domaine, ce qui donne le même identifiant que l'Atelier et fait remplacer une appli par l'autre.
+- Le service worker ne supprime que les caches `pid-*` : les caches de l'Atelier (`atelier-*`) sont sur la même origine.
+- Le localStorage est partagé entre les deux applis : préfixer les clés (`pid-…`).
+
 ## Publier une mise à jour
 
 1. Modifier les fichiers de `source/`.

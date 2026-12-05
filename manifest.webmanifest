@@ -3,7 +3,7 @@
   "short_name": "Le PID",
   "description": "Simulateur pédagogique de régulation PID : courbes en direct, maths pas à pas, défis et bloc SCL pour TIA Portal.",
   "lang": "fr",
-  "id": "./",
+  "id": "/pid-demystifie/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

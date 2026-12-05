@@ -135,7 +135,7 @@ open(os.path.join(OUT, '.nojekyll'), 'w').write('')
 manifest = {
     "name": "Le PID démystifié", "short_name": "Le PID",
     "description": "Simulateur pédagogique de régulation PID : courbes en direct, maths pas à pas, défis et bloc SCL pour TIA Portal.",
-    "lang": "fr", "id": "./", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any",
+    "lang": "fr", "id": "/pid-demystifie/", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any",
     "background_color": "#e9eaec", "theme_color": "#121417", "categories": ["education", "productivity"],
     "icons": [
         {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
@@ -178,6 +178,10 @@ self.addEventListener('message', e => {{ if (e.data === 'SKIP_WAITING') self.ski
 self.addEventListener('fetch', e => {{
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('/version.json')) return;
+  if (u.pathname.endsWith('/manifest.webmanifest')) {{
+    e.respondWith(fetch(r).catch(() => caches.open(CACHE).then(c => c.match(r, {{ignoreSearch: true}}))));
+    return;
+  }}
   e.respondWith(caches.open(CACHE)
     .then(c => c.match(r, {{ignoreSearch: true}}))
     .then(hit => hit || fetch(r)));

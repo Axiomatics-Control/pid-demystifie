@@ -5,10 +5,9 @@ Courbes en direct, calcul de l'automate pas à pas, défis, méthodes de réglag
 (Ziegler–Nichols, λ) et bloc SCL pour TIA Portal.
 
 **Application :** https://axiomatics-control.github.io/pid-demystifie/
-**Version actuelle :** 1.1.1 (2026-12-05)
+**Version actuelle :** 1.1.2 (2026-12-05)
 
-- Le bouton « Version » est maintenant en haut de l'écran, sous le titre : notes de version et recherche de mise à jour en un geste
-- Un point orange sur ce bouton signale une mise à jour en attente
+- Correction : l'appli a maintenant son propre identifiant et ne prend plus la place de l'Atelier conception BT installé sur le même PC
 
 ## Installer
 
