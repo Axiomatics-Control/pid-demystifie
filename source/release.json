@@ -1,0 +1,20 @@
+{
+  "version": "1.1.0",
+  "date": "2026-12-05",
+  "notes": [
+    "Mises à jour comme sur l'App Store : un bandeau « Mise à jour disponible » et un bouton « Mettre à jour »",
+    "Fenêtre « À propos » : version installée, notes de version, recherche manuelle de mise à jour",
+    "Ta progression et tes réglages sont conservés à chaque mise à jour"
+  ],
+  "history": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-04",
+      "notes": [
+        "Première version : 9 chapitres, du four à la main au bloc SCL",
+        "Courbes en direct, calcul de l'automate pas à pas, défis",
+        "Fonctionne hors ligne, installable sur iPhone, iPad et Windows"
+      ]
+    }
+  ]
+}

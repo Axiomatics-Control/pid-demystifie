@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le PID démystifié</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&family=Noto+Sans+Math&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning, precise and calm like a test bench
+   IDEA a controller faceplate on top of a chart recorder: live readout, traces, knobs beside
+   PICTURE the live SP/PV traces and the P/I/D contribution traces, linked by one time cursor to the PLC calculation
+   COLOUR aluminium ground, black ink, orange PV pointer; P blue, I violet, D green are the only other hues
+   TYPE Geist 700 titles + Geist text, Geist Mono for instrument digits, Noto Sans Math for formulas
+   LAYOUT laptop: chart panel sticky left, lesson column right; phone: title, sticky chart, then lesson */
+:root{color-scheme:light;--bg:#e9eaec;--panel:#fff;--ink:#111214;--mut:#565a61;--rule:#cdd0d4;--grid:#eceef0;--pv:#e84700;--p:#1d5bd0;--i:#7a3eef;--d:#04815a;--ok:#0a7a42;--bad:#c3122e;--warn:#9a5c00;--tint:#fff4ee}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141517;--panel:#1c1e21;--ink:#ececee;--mut:#a4a8af;--rule:#36393e;--grid:#25282c;--pv:#ff6b2c;--p:#74a6ff;--i:#b892ff;--d:#3fd097;--ok:#4fd18b;--bad:#ff6b7d;--warn:#ffb547;--tint:#2a1e17}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141517;--panel:#1c1e21;--ink:#ececee;--mut:#a4a8af;--rule:#36393e;--grid:#25282c;--pv:#ff6b2c;--p:#74a6ff;--i:#b892ff;--d:#3fd097;--ok:#4fd18b;--bad:#ff6b7d;--warn:#ffb547;--tint:#2a1e17}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:12px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-weight:700;letter-spacing:-.02em;line-height:1.1;text-wrap:balance;margin:0}
+button,input{font:inherit;color:inherit}
+button{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+math{font-family:"Noto Sans Math","STIX Two Math","Cambria Math",math;font-size:1.12em}
+.mf{overflow-x:auto;overflow-y:hidden;padding:6px 2px;margin:6px 0}
+.num{font-family:"Geist Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+.nw{white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding:22px max(4vw,16px) 4px;display:flex;flex-wrap:wrap;gap:14px 40px;align-items:end;justify-content:space-between}
+.top h1{font-size:clamp(32px,4.6vw,48px)}
+.top p{margin:8px 0 0;color:var(--mut);max-width:56ch}
+.instb{margin-top:12px;min-height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--pv);color:#fff;font-weight:600;font-size:15px;cursor:pointer}
+.ihint{font-size:15px;color:var(--ink)!important;background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:10px 14px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 22px;font-size:14px;line-height:1.3;flex:0 1 460px}
+.trio b{display:block;font-size:26px;line-height:1;margin-bottom:2px}
+.trio span{color:var(--mut)}
+@media (max-width:600px){.top h1{font-size:34px}.top p{font-size:15px}.trio{font-size:13px;gap:6px 12px}.trio b{font-size:22px}}
+.nav{display:flex;gap:6px;overflow-x:auto;padding:14px max(4vw,16px);scrollbar-width:none;align-items:center}
+.nav::-webkit-scrollbar{display:none}
+.nav button{flex:none;min-height:44px;padding:0 15px;border-radius:22px;border:1px solid var(--rule);background:var(--panel);font-weight:500;font-size:15px;cursor:pointer;white-space:nowrap}
+.nav button[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.nav .st{color:var(--pv);margin-left:5px}
+.nav .score{flex:none;margin-left:8px;color:var(--mut);font-size:14px;white-space:nowrap}
+.nav .score b{color:var(--pv)}
+.ver{flex:none;margin-left:6px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--rule);background:transparent;color:var(--mut);font-size:14px;cursor:pointer;position:relative;white-space:nowrap}
+.ver .dot{position:absolute;top:7px;right:5px;width:10px;height:10px;border-radius:50%;background:var(--pv)}
+</style>
+<header class="top">
+  <div>
+    <h1>Le PID démystifié</h1>
+    <p>Un four, un automate, trois actions. Bouge un réglage : les courbes et le calcul de l'automate suivent en direct.</p>
+    <button type="button" class="instb" id="inst" hidden>Installer l'application</button>
+    <p class="ihint" id="ihint" hidden><b>iPhone, iPad :</b> ouvre cette page dans Safari, touche le bouton Partager (le carré avec une flèche), puis « Sur l'écran d'accueil ». <b>PC Windows :</b> dans Edge ou Chrome, menu ⋯ → Applications → « Installer ce site en tant qu'application ».</p>
+  </div>
+  <div class="trio" aria-label="Les trois actions du PID">
+    <div><b style="color:var(--p)">P</b>le présent<br><span>la hauteur de l'écart</span></div>
+    <div><b style="color:var(--i)">I</b>le passé<br><span>la surface de l'écart</span></div>
+    <div><b style="color:var(--d)">D</b>le futur<br><span>la pente de l'écart</span></div>
+  </div>
+</header>
+<nav class="nav" id="nav" aria-label="Chapitres">
+  <button type="button" data-go="0" aria-current="true">1 Le four à la main<span class="st"></span></button>
+  <button type="button" data-go="1">2 Action P<span class="st"></span></button>
+  <button type="button" data-go="2">3 Action I<span class="st"></span></button>
+  <button type="button" data-go="3">4 Action D<span class="st"></span></button>
+  <button type="button" data-go="4">5 Pièges de D<span class="st"></span></button>
+  <button type="button" data-go="5">6 Saturation<span class="st"></span></button>
+  <button type="button" data-go="6">7 Méthodes<span class="st"></span></button>
+  <button type="button" data-go="7">8 Bac à sable<span class="st"></span></button>
+  <button type="button" data-go="8">9 Le PID en SCL<span class="st"></span></button>
+  <span class="score" id="score"><b>★ 0</b> / 9 défis</span>
+  <button type="button" class="ver app-only" id="verBtn" hidden aria-label="Version et mises à jour">v<span id="verTxt">1.0.0</span><i class="dot" hidden></i></button>
+</nav>
+
+<style>
+.chead{padding:4px max(4vw,16px) 14px}
+.chead h2{font-size:clamp(26px,3.4vw,38px)}
+.chead p{margin:6px 0 0;color:var(--mut);font-size:17px}
+.lab{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:22px;padding:0 max(4vw,16px) 36px;align-items:start}
+.viz{position:sticky;top:10px;display:flex;flex-direction:column;gap:7px}
+.face{display:flex;align-items:center;gap:14px;background:#121417;color:#eceef0;border-radius:14px;padding:8px 14px;min-height:62px}
+.picto{width:58px;height:48px;flex:none}
+.rd{display:grid;line-height:1.15}
+.rd span{font-size:13px;color:#9da1a8;white-space:nowrap}
+.rd em{font-style:normal}
+.rd b{font-size:clamp(17px,2vw,23px);font-weight:600;white-space:nowrap}
+#fPVv{color:#ff6b2c}
+.fold{display:none;margin-left:auto;flex:none;width:40px;height:40px;border-radius:10px;border:1px solid #3a3e44;background:transparent;color:#eceef0;cursor:pointer;place-items:center}
+.fold svg{width:16px;height:16px}
+.viz.folded .fold svg{transform:rotate(180deg)}
+.lg{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;color:var(--mut);align-items:center;min-height:20px}
+.lg>span{flex:none}
+.lg i{display:inline-block;width:18px;border-top:3px solid var(--c);vertical-align:middle;margin-right:6px}
+.lg i.dash{border-top-style:dashed;border-top-width:2px}
+.lg i.blk{height:10px;border:0;background:var(--c);opacity:.35}
+.lg .un{margin-left:auto}
+.fig{position:relative;height:clamp(220px,40vh,400px);background:var(--panel);border:1px solid var(--rule);border-radius:12px;touch-action:pan-y;cursor:crosshair;overflow:hidden}
+.fig.fu{height:clamp(140px,23vh,240px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fig text{font-size:13px;fill:var(--mut);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+.fig .yl{text-anchor:end}
+.fig .xl{text-anchor:middle}
+.gl{stroke:var(--grid);stroke-width:1}
+.zl{stroke:var(--rule);stroke-width:1.3}
+.spl{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-dasharray:7 5}
+.pvl{fill:none;stroke:var(--pv);stroke-width:2.6;stroke-linejoin:round}
+.ghl{fill:none;stroke:var(--mut);stroke-width:2;opacity:.38}
+.ap{fill:var(--i);opacity:.2}
+.hl{stroke:var(--i);stroke-width:2;opacity:.6}
+.cu{stroke:var(--ink);stroke-width:1;opacity:.5}
+.el{stroke:var(--p);stroke-width:4;stroke-linecap:round}
+.fig text.et{fill:var(--p);font-weight:600}
+.tl{stroke:var(--d);stroke-width:2.2;stroke-dasharray:6 4}
+.tc{fill:var(--panel);stroke:var(--d);stroke-width:2.2}
+.pd{fill:var(--pv);stroke:var(--panel);stroke-width:2}
+.idl{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:3 3;fill:none}
+.fig text.it{fill:var(--ink);font-weight:600}
+.dm{stroke:var(--mut);stroke-width:1.2;stroke-dasharray:2 4}
+.sz{fill:var(--ink);opacity:.07}
+.sl{fill:none;stroke-width:1.7;stroke-linejoin:round}
+.tbar{display:flex;align-items:center;gap:10px}
+.play{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);display:grid;place-items:center;cursor:pointer}
+.play svg{width:16px;height:16px;fill:currentColor}
+#tlbl{flex:none;min-width:6.6em;text-align:right;font-size:14px}
+.mets{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.mets::-webkit-scrollbar{display:none}
+.mets div{flex:none;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:5px 11px;font-size:13px;line-height:1.25;color:var(--mut)}
+.mets b{display:block;font-size:15px;white-space:nowrap;color:var(--ink)}
+.mets .ok b{color:var(--ok)}.mets .warn b{color:var(--warn)}.mets .bad b{color:var(--bad)}
+@media (max-width:899px){
+  .lab{grid-template-columns:minmax(0,1fr);gap:16px}
+  .viz{top:0;z-index:5;background:var(--bg);margin-inline:calc(-1 * max(4vw,16px));padding:8px max(4vw,16px);border-bottom:1px solid var(--rule);gap:5px}
+  .fig{height:max(140px,21svh)}
+  .fig.fu{height:max(84px,10.5svh)}
+  .lg{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none;min-height:18px}
+  .lg::-webkit-scrollbar{display:none}
+  .fold{display:grid}
+  .rd{flex:1 1 0}
+  .rd .lo{display:none}
+  .viz.folded .figs,.viz.folded .tbar{display:none}
+  .face{min-height:54px;padding:6px 10px;gap:10px}
+  .picto{width:46px;height:38px}
+}
+@media (max-width:899px) and (max-height:620px){.viz{position:static}}
+@media (max-width:420px){.rd b{font-size:16px}.lg{gap:2px 10px}.face{gap:8px}}
+</style>
+<main>
+  <div class="chead">
+    <div class="cb" data-ch="0"><h2>1. Le four à la main</h2><p>Avant de réguler, on apprend à connaître le procédé. Trois nombres suffisent.</p></div>
+    <div class="cb" data-ch="1" hidden><h2>2. L'action P : réagir au présent</h2><p>Plus l'écart est grand, plus on chauffe.</p></div>
+    <div class="cb" data-ch="2" hidden><h2>3. L'action I : se souvenir du passé</h2><p>Tant qu'il reste un écart, on insiste un peu plus.</p></div>
+    <div class="cb" data-ch="3" hidden><h2>4. L'action D : anticiper le futur</h2><p>On regarde à quelle vitesse on s'approche, et on freine avant d'arriver.</p></div>
+    <div class="cb" data-ch="4" hidden><h2>5. Les pièges de la dérivée</h2><p>Une sonde qui grésille, une consigne qui saute : deux façons de malmener l'actionneur.</p></div>
+    <div class="cb" data-ch="5" hidden><h2>6. Saturation : quand l'intégrale s'emballe</h2><p>Une résistance ne chauffe pas à 400 %. L'intégrale, elle, ne le sait pas.</p></div>
+    <div class="cb" data-ch="6" hidden><h2>7. Régler avec méthode</h2><p>Deux recettes éprouvées pour un premier réglage, puis on affine.</p></div>
+    <div class="cb" data-ch="7" hidden><h2>8. Bac à sable</h2><p>Trois procédés, tous les réglages, et la fiche mémo à garder.</p></div>
+    <div class="cb" data-ch="8" hidden><h2>9. Le PID en SCL</h2><p>Le même calcul, ligne à ligne, dans un bloc fonctionnel TIA Portal.</p></div>
+  </div>
+
+  <div class="lab">
+    <section class="viz" id="viz" aria-label="Simulation">
+      <div class="face">
+        <svg class="picto" id="picto" viewBox="0 0 64 52" aria-hidden="true"></svg>
+        <div class="rd"><span><em class="lo">Mesure </em>PV</span><b class="num" id="fPVv">20,0 °C</b></div>
+        <div class="rd"><span><em class="lo">Consigne </em>SP</span><b class="num" id="fSPv">200,0 °C</b></div>
+        <div class="rd"><span><em class="lo">Commande </em>u</span><b class="num" id="fUv">0,0 %</b></div>
+        <button type="button" class="fold" id="fold" aria-expanded="true" aria-label="Réduire les courbes"><svg viewBox="0 0 16 16"><path d="M3 10l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      </div>
+      <div class="figs">
+        <div class="lg" id="lgPV"></div>
+        <div class="fig" id="fPV"><svg id="gPV" aria-label="Courbes de consigne et de mesure"></svg></div>
+        <div class="lg" id="lgU"></div>
+        <div class="fig fu" id="fU"><svg id="gU" aria-label="Courbes de la commande et des actions P, I, D"></svg></div>
+      </div>
+      <div class="tbar">
+        <button type="button" class="play" id="play" aria-label="Lecture"><svg viewBox="0 0 16 16"><path d="M3 1.5v13l11-6.5z"/></svg></button>
+        <input type="range" id="tcur" min="0" max="300" step="0.5" value="40" aria-label="Instant t du curseur" style="--c:var(--ink)">
+        <span class="num" id="tlbl">t = 40,0 s</span>
+      </div>
+      <div class="mets" id="mets" aria-live="polite"></div>
+    </section>
+
+<style>
+.side{display:grid;gap:14px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:14px;padding:16px 18px}
+.card h3{font-size:20px;margin:0 0 8px}
+.card h4{font-size:16px;margin:16px 0 4px}
+.card p{margin:.45em 0}
+.card .lead{font-size:17px}
+.terr{background:transparent;border-color:transparent;padding:0 2px}
+.loop{width:100%;max-width:480px;display:block;margin:10px 0 2px}
+.loop text{font-size:14px;fill:var(--ink)}
+.loop .ls{font-size:13px;fill:var(--mut)}
+.loop .ll{stroke:var(--ink);stroke-width:1.6;fill:none}
+.loop .ah{fill:var(--ink)}
+.loop .lb{fill:var(--bg);stroke:var(--ink);stroke-width:1.4}
+.loop .lc{fill:var(--panel);stroke:var(--ink);stroke-width:1.4}
+.loop .te{fill:var(--p);font-weight:700}.loop .tu{font-weight:700}.loop .tp{fill:var(--pv);font-weight:700}
+.ctl{padding:4px 0}
+.ctl+.ctl{border-top:1px solid var(--grid)}
+.cl{display:flex;align-items:center;gap:8px 12px;justify-content:space-between;flex-wrap:wrap;min-height:40px}
+.cl .lb{font-weight:600}
+.cl output{font-weight:600;color:var(--c);white-space:nowrap;font-size:15px}
+.cr{display:flex;align-items:center;gap:8px}
+.sub{font-size:13px;color:var(--mut);margin-top:-4px}
+.stp{flex:none;width:44px;height:44px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);font-size:22px;line-height:1;cursor:pointer}
+.stp:active{transform:scale(.96)}
+input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:44px;background:transparent;margin:0;--pct:50%;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--c) var(--pct),var(--rule) var(--pct))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--c) var(--pct),var(--rule) var(--pct))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--panel);border:3px solid var(--c);margin-top:-9px}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--panel);border:3px solid var(--c)}
+.ctl.off input[type=range],.ctl.off .stp,.ctl.off output{opacity:.35}
+.ctl.off input[type=range],.ctl.off .stp{pointer-events:none}
+.sw{display:inline-flex;align-items:center;gap:12px;font-weight:600;cursor:pointer;min-height:44px;position:relative}
+.sw input{position:absolute;opacity:0;width:1px;height:1px;left:0;top:50%}
+.sw>span{width:44px;height:26px;border-radius:13px;background:var(--rule);position:relative;flex:none;transition:background .2s}
+.sw>span::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .2s}
+.sw input:checked+span{background:var(--c,var(--ink))}
+.sw input:checked+span::after{transform:translateX(18px)}
+.sw input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+.sw em{font-style:normal;display:grid;line-height:1.25}
+.sw small{font-weight:400;color:var(--mut);font-size:13px}
+.seg{display:flex;flex-wrap:wrap;gap:5px;padding-bottom:6px}
+.seg button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);cursor:pointer;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.steps{list-style:none;margin:6px 0 0;padding:0;counter-reset:s;display:grid;gap:12px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:32px minmax(0,1fr);gap:6px 12px;align-items:start}
+.steps li::before{content:counter(s);width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--bg);border:1px solid var(--rule);font-weight:600;font-size:15px;grid-row:span 2}
+.steps li.seen::before{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.go{justify-self:start;min-height:44px;padding:8px 14px;border-radius:10px;border:1.5px solid var(--ink);background:var(--panel);font-weight:600;cursor:pointer;text-align:left;line-height:1.25}
+.go:hover{background:var(--bg)}
+.go:disabled{opacity:.4;cursor:default}
+.obs{margin:0!important;display:none}
+.steps li.seen .obs{display:block}
+.calc .ln{display:grid;grid-template-columns:1.5em minmax(0,1fr);gap:0 .5em;padding:8px 0;border-top:1px solid var(--grid);align-items:baseline}
+.calc .ln:first-of-type{border-top:0}
+.calc .k{font-weight:700;color:var(--c);min-width:1.3em;font-size:17px}
+.calc b{white-space:nowrap}
+.calc .note{font-size:14px;color:var(--mut);margin-top:6px}
+.mx .live{background:var(--bg);border-radius:10px;padding:10px 13px;margin:10px 0}
+.mx .live b{white-space:nowrap}
+.three{display:grid;gap:8px;margin:10px 0}
+.three div{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;align-items:baseline;border-top:1px solid var(--grid);padding-top:8px}
+.three dt{font-weight:700;white-space:nowrap}.three dd{margin:0;color:var(--mut)}
+.mini{width:100%;max-width:440px;display:block;margin:8px 0}
+.mini text{font-size:13px;fill:var(--mut);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.mini .ax{stroke:var(--mut);stroke-width:1.2}.mini .mp{stroke:var(--p);stroke-width:2.5}.mini .mi{stroke:var(--i);stroke-width:2.5}.mini .md{stroke:var(--mut);stroke-dasharray:3 3}
+.mini .tp{fill:var(--p);font-weight:600}.mini .ti{fill:var(--i);font-weight:600}.mini .tt{fill:var(--ink);font-weight:700}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}
+.sum div{background:var(--bg);border-radius:10px;padding:10px 12px;line-height:1.35}
+.sum b{display:block;font-size:22px}
+.scroll{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
+.tbl th,.tbl td{text-align:left;padding:8px 7px;border-bottom:1px solid var(--grid);vertical-align:top}
+.tbl thead th{color:var(--mut);font-weight:500;font-size:13px}
+.tbl td b{white-space:nowrap}
+.tbl small{display:block;color:var(--mut);font-size:13px}
+.zin{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}
+.zin label{display:grid;gap:2px;font-weight:600;font-size:14px}
+.zin input{width:6.5em;min-height:44px;font-size:16px;padding:6px 10px;border-radius:10px;border:1px solid var(--rule);background:var(--bg)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.msg{font-size:14px;color:var(--mut);min-height:1.2em}
+.defi{background:var(--tint);border-color:color-mix(in srgb,var(--pv) 40%,var(--rule))}
+.defi ul{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}
+.defi li{display:flex;gap:8px;align-items:baseline}
+.defi li i{font-style:normal;font-weight:700;width:1.1em;flex:none}
+.defi li.ok i{color:var(--ok)}.defi li.no i{color:var(--bad)}.defi li.no{color:var(--mut)}
+.defi .star{color:var(--pv)}
+.defi .win{font-weight:600;margin-top:10px!important}
+.defi .win::before{content:"Défi réussi. ";color:var(--ok)}
+.defi.pop{animation:pop .5s ease}
+@keyframes pop{40%{transform:scale(1.02)}}
+.pn{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.pn button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--rule);background:var(--panel);font-weight:600;cursor:pointer}
+.pn .nx{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pn button:disabled{visibility:hidden}
+.memo td,.memo th{text-align:center}.memo th:first-child{text-align:left;white-space:nowrap}
+.olist{margin:6px 0 0;padding-left:1.3em;display:grid;gap:8px}
+.code{background:#121417;color:#e4e6e9;border-radius:10px;padding:12px 14px;margin:8px 0;font:13px/1.5 "Geist Mono",ui-monospace,Menlo,Consolas,monospace;overflow:auto;white-space:pre;tab-size:4;max-height:480px}
+.code .c{color:#8d929a}.code .k{color:#ff8f5a}.code .v{color:#9cc4ff}.code .n{color:#86dfb5}.code .s{color:#f2d27a}
+.trc{font-size:13px;min-width:560px}
+.trc th,.trc td{text-align:right;white-space:nowrap;padding:6px 7px}
+.trc tr.fz td{background:color-mix(in srgb,var(--i) 12%,transparent)}
+.trc .tag{display:inline-block;margin-left:4px;padding:0 6px;border-radius:6px;background:var(--i);color:#fff;font:600 13px/1.4 Geist,system-ui,sans-serif}
+@media (max-width:600px){.sum{grid-template-columns:minmax(0,1fr)}.three div{grid-template-columns:minmax(0,1fr);gap:2px}.tbl{font-size:13px}.tbl th,.tbl td{padding:6px 4px}.card:not(.terr){padding:14px 14px}}
+</style>
+    <div class="side">
+      <!-- Sur le terrain -->
+      <section class="card terr cb" data-ch="0">
+        <p class="lead">Un four de traitement thermique, à 20&nbsp;°C. Pas encore de régulateur : c'est toi qui règles la puissance des résistances, de 0 à 100&nbsp;%. Objectif : 200&nbsp;°C.</p>
+        <p>La puissance est appliquée d'un coup à t&nbsp;=&nbsp;5&nbsp;s. Fais glisser le curseur de temps (ou touche la courbe) pour lire les valeurs à chaque instant.</p>
+      </section>
+      <section class="card terr cb" data-ch="1" hidden>
+        <p class="lead">On confie le four à l'automate. Toutes les 100&nbsp;ms, il lit la température PV, la compare à la consigne SP&nbsp;=&nbsp;200&nbsp;°C et calcule la puissance u. Première idée, la plus naturelle : une puissance proportionnelle à l'écart.</p>
+        <svg class="loop" viewBox="0 0 340 122" role="img" aria-label="Boucle de régulation : la consigne SP moins la mesure PV donne l'écart e, le régulateur calcule u, le four produit PV, la sonde renvoie PV">
+          <defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" class="ah"/></marker></defs>
+          <text x="2" y="37" class="tu">SP</text>
+          <line x1="26" y1="32" x2="51" y2="32" class="ll" marker-end="url(#ar)"/>
+          <circle cx="64" cy="32" r="11" class="lc"/><text x="50" y="18" class="ls">+</text><text x="72" y="58" class="ls">−</text>
+          <line x1="75" y1="32" x2="110" y2="32" class="ll" marker-end="url(#ar)"/><text x="88" y="25" class="te">e</text>
+          <rect x="112" y="14" width="88" height="36" rx="8" class="lb"/><text x="156" y="37" text-anchor="middle">Régulateur</text>
+          <line x1="200" y1="32" x2="233" y2="32" class="ll" marker-end="url(#ar)"/><text x="213" y="25" class="tu">u</text>
+          <rect x="235" y="14" width="62" height="36" rx="8" class="lb"/><text x="266" y="37" text-anchor="middle">Four</text>
+          <line x1="297" y1="32" x2="336" y2="32" class="ll" marker-end="url(#ar)"/><text x="309" y="25" class="tp">PV</text>
+          <polyline points="320,32 320,94 64,94 64,46" class="ll" marker-end="url(#ar)"/>
+          <text x="192" y="114" text-anchor="middle" class="ls">la sonde renvoie la mesure PV</text>
+        </svg>
+      </section>
+      <section class="card terr cb" data-ch="2" hidden>
+        <p class="lead">Un opérateur voit le four bloqué à 167&nbsp;°C. Il pousse un peu la puissance, attend, repousse encore, tant que ce n'est pas 200&nbsp;°C. L'action intégrale fait exactement ça : elle additionne l'écart au fil du temps.</p>
+        <p>Sur la courbe, la surface violette entre consigne et mesure, c'est ce qu'elle additionne.</p>
+      </section>
+      <section class="card terr cb" data-ch="3" hidden>
+        <p class="lead">Le four arrive vite sur 200&nbsp;°C. Avec son inertie, si l'on coupe la chauffe pile à 200&nbsp;°C, il continue de monter. Un bon conducteur lève le pied avant le virage : il regarde à quelle vitesse il s'en approche.</p>
+        <p>L'action dérivée regarde la pente de la courbe. La tangente verte la montre au curseur.</p>
+      </section>
+      <section class="card terr cb" data-ch="4" hidden>
+        <p class="lead">Sur site, la sonde grésille de quelques dixièmes de degré, et l'opérateur change la consigne d'un coup. Deux situations où une dérivée mal configurée fait souffrir l'actionneur (contacteurs, thyristors, vannes).</p>
+        <p>Regarde surtout la courbe du bas : c'est elle qui arrive sur l'actionneur.</p>
+      </section>
+      <section class="card terr cb" data-ch="5" hidden>
+        <p class="lead">Jusqu'ici, on a laissé la commande monter à 400&nbsp;% pour voir les maths pures. Une vraie résistance plafonne à 100&nbsp;% et ne refroidit pas à −30&nbsp;%.</p>
+        <p>Au démarrage à froid, le régulateur réclame bien plus que 100&nbsp;%… et n'est pas servi. On reprend le PID du chapitre 4 : Kp&nbsp;=&nbsp;2, Ti&nbsp;=&nbsp;20&nbsp;s, Td&nbsp;=&nbsp;2&nbsp;s.</p>
+      </section>
+      <section class="card terr cb" data-ch="6" hidden>
+        <p class="lead">Sur site, on ne règle pas au hasard. Le four tourne déjà, stable à 180&nbsp;°C, limites réelles et anti-windup actifs. On fait de petits essais : un échelon de consigne de +20&nbsp;°C.</p>
+        <p>Un petit échelon garde le procédé dans sa zone normale, sans saturer : c'est là que les méthodes de calcul sont valables.</p>
+      </section>
+      <section class="card terr cb" data-ch="7" hidden>
+        <p class="lead">Change de procédé. Le moteur (vitesse d'un convoyeur) a deux inerties et réagit en une seconde. La cuve est un intégrateur : son niveau monte tant que l'entrée dépasse la sortie.</p>
+        <p>Tout est réglable, y compris la période d'échantillonnage Ts de l'automate.</p>
+      </section>
+
+      <section class="card terr cb" data-ch="8" hidden>
+        <p class="lead">Tout ce que tu as vu tient dans une soixantaine de lignes de SCL : un FB appelé dans un OB d'alarme cyclique, toutes les Ts&nbsp;=&nbsp;100&nbsp;ms. Le simulateur de cette page exécute exactement ce code : même formule, même ordre, même anti-windup.</p>
+        <p>Ici, comme dans le FB, la commande est bornée à 0–100&nbsp;%, l'anti-windup est toujours actif et D est calculée sur la mesure. Joue sur Ts : c'est la période de ton OB.</p>
+      </section>
+
+      <section class="card" id="ctrls" aria-label="Réglages"></section>
+
+      <!-- Pas à pas -->
+      <section class="card cb" data-ch="0">
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"manual":40,"door":false,"t":7}'>Mets u = 40 %</button><p class="obs">À t&nbsp;=&nbsp;7&nbsp;s, rien n'a encore bougé : la chaleur doit traverser les parois jusqu'à la sonde. Ce temps mort de 4&nbsp;s, c'est le <b>retard pur θ</b>. Ensuite le four monte vite, ralentit, et se cale à 140&nbsp;°C.</p></li>
+          <li><button type="button" class="go" data-set='{"manual":40,"door":false,"t":39}'>Lis le point à 63 %</button><p class="obs">À t&nbsp;=&nbsp;5&nbsp;+&nbsp;4&nbsp;+&nbsp;30&nbsp;=&nbsp;39&nbsp;s, le four a parcouru 63&nbsp;% du chemin : 20&nbsp;+&nbsp;0,63&nbsp;×&nbsp;120&nbsp;≈&nbsp;96&nbsp;°C. Ces 30&nbsp;s, c'est la <b>constante de temps τ</b> : l'inertie du four.</p></li>
+          <li><button type="button" class="go" data-set='{"manual":60,"door":false,"t":150}'>Mets u = 60 %</button><p class="obs">60&nbsp;%&nbsp;×&nbsp;3&nbsp;°C/%&nbsp;=&nbsp;180&nbsp;°C au-dessus de l'ambiante : 200&nbsp;°C pile. Ce 3&nbsp;°C/% est le <b>gain statique K</b>.</p></li>
+          <li><button type="button" class="go" data-set='{"manual":60,"door":true,"t":220}'>Ouvre la porte</button><p class="obs">À t&nbsp;=&nbsp;150&nbsp;s, la porte s'entrouvre : on perd l'équivalent de 20&nbsp;% de puissance, soit 60&nbsp;°C. Personne ne corrige.</p></li>
+          <li><button type="button" class="go" data-set='{"manual":80,"door":true,"t":280}'>Compense à la main : 80 %</button><p class="obs">Après l'ouverture, 80&nbsp;% ramène bien 200&nbsp;°C… mais avant, le four filait vers 260&nbsp;°C. Une puissance fixe ne convient jamais à toutes les situations : il faut la corriger en permanence. C'est le travail du régulateur.</p></li>
+        </ol>
+      </section>
+      <section class="card cb" data-ch="1" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"Kp":0.5,"door":false,"t":100}'>Kp = 0,5</button><p class="obs">Montée lente, sans dépassement… mais le four s'arrête à 128&nbsp;°C. Il manque 72&nbsp;°C : c'est l'<b>erreur statique</b>.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":1.5,"door":false,"t":60}'>Kp = 1,5</button><p class="obs">Plus rapide, l'erreur tombe à 33&nbsp;°C, et un petit dépassement apparaît.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":3,"door":false,"t":40}'>Kp = 3</button><p class="obs">Erreur de 18&nbsp;°C, mais le four oscille longtemps avant de se calmer. On approche de la limite.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":4.1,"door":false,"t":120}'>Kp = 4,1</button><p class="obs">Les oscillations ne s'amortissent plus : c'est le <b>gain critique</b>. Au-delà, elles grandissent. Le coupable est le retard de 4&nbsp;s : le régulateur corrige une mesure déjà dépassée, donc trop fort, puis trop fort dans l'autre sens.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":1.5,"door":true,"t":200}'>Kp = 1,5 et porte ouverte</button><p class="obs">La porte fait encore chuter le four. P limite la chute, mais ne la rattrape pas : l'écart grandit encore.</p></li>
+        </ol>
+      </section>
+      <section class="card cb" data-ch="2" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"Kp":1.5,"iOn":false,"door":false,"t":60}'>P seul, Kp = 1,5</button><p class="obs">Point de départ : 33&nbsp;°C d'erreur statique, pour toujours.</p></li>
+          <li><button type="button" class="go" data-set='{"iOn":true,"Ti":60,"door":false,"t":60}'>Ajoute I : Ti = 60 s</button><p class="obs">L'erreur fond… lentement. Déplace le curseur : la courbe violette I grandit en même temps que la surface violette.</p></li>
+          <li><button type="button" class="go" data-set='{"iOn":true,"Ti":20,"door":false,"t":40}'>Ti = 20 s</button><p class="obs">Plus rapide, mais un dépassement apparaît. Au-dessus de 200&nbsp;°C, la surface devient négative (hachurée) et I redescend.</p></li>
+          <li><button type="button" class="go" data-set='{"iOn":true,"Ti":6,"door":false,"t":40}'>Ti = 6 s</button><p class="obs">Trop d'intégrale : grosses oscillations. L'intégrale continue de pousser alors que le four est déjà lancé.</p></li>
+          <li><button type="button" class="go" data-set='{"iOn":true,"Ti":20,"door":true,"t":149}'>Ti = 20 s et porte ouverte</button><p class="obs">Lis I juste avant 150&nbsp;s, puis à la fin : elle passe de 60 à 80&nbsp;%. L'intégrale a trouvé, seule, les 20&nbsp;% que la porte fait perdre.</p></li>
+        </ol>
+      </section>
+      <section class="card cb" data-ch="3" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"Kp":2,"iOn":true,"Ti":20,"dOn":false,"door":false,"t":24}'>PI nerveux : Kp = 2, Ti = 20 s</button><p class="obs">41&nbsp;% de dépassement : le gain et l'intégrale poussent trop longtemps.</p></li>
+          <li><button type="button" class="go" data-set='{"dOn":true,"Td":1,"t":20}'>Ajoute D : Td = 1 s</button><p class="obs">Le dépassement tombe vers 24&nbsp;%. La courbe verte D est négative pendant la montée : elle freine.</p></li>
+          <li><button type="button" class="go" data-set='{"dOn":true,"Td":2,"t":20}'>Td = 2 s</button><p class="obs">Environ 13&nbsp;% : D freine juste ce qu'il faut. Promène le curseur sur la montée et regarde la tangente.</p></li>
+          <li><button type="button" class="go" data-set='{"dOn":true,"Td":4,"t":60}'>Td = 4 s</button><p class="obs">Trop de D : la température ondule vite, le réglage se dégrade.</p></li>
+          <li><button type="button" class="go" data-set='{"dOn":true,"Td":6,"t":150}'>Td = 6 s</button><p class="obs">Instable ! D n'est pas un amortisseur magique. Avec 4&nbsp;s de retard, la pente mesurée est déjà vieille : prédire trop loin amplifie les erreurs.</p></li>
+        </ol>
+      </section>
+      <section class="card cb" data-ch="4" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"noise":true,"N":0,"dOn":true,"Td":2,"dOnPV":true,"t":100}'>Bruit, D sans filtre</button><p class="obs">La commande devient un balai : ±0,5&nbsp;°C de bruit, dérivé toutes les 100&nbsp;ms, donne des pentes énormes.</p></li>
+          <li><button type="button" class="go" data-set='{"noise":true,"N":5,"t":100}'>Filtre N = 5</button><p class="obs">D est lissée : la commande se calme et la régulation reste aussi bonne.</p></li>
+          <li><button type="button" class="go" data-set='{"noise":false,"N":0,"dOnPV":false,"t":6}'>D sur l'écart, sans bruit</button><p class="obs">Au changement de consigne, un pic géant (coupé en haut du graphique). L'écart saute de 180&nbsp;°C en un cycle : c'est le <b>coup de dérivée</b>.</p></li>
+          <li><button type="button" class="go" data-set='{"dOnPV":true,"N":0,"t":6}'>D sur la mesure</button><p class="obs">Le pic disparaît : la mesure, elle, ne saute jamais. Le reste de la réponse est presque identique.</p></li>
+        </ol>
+      </section>
+      <section class="card cb" data-ch="5" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"sat":false,"aw":false,"door":false,"t":20}'>Sans limites</button><p class="obs">La commande monte à 434&nbsp;%, le dépassement reste à 13&nbsp;%. Joli, mais impossible.</p></li>
+          <li><button type="button" class="go" data-set='{"sat":true,"aw":false,"door":false,"t":45}'>Limites 0–100 %</button><p class="obs">Le four chauffe à fond, ne peut pas aller plus vite… et dépasse de 37&nbsp;%. Regarde I : elle grimpe à 283&nbsp;% pendant que u reste bloquée à 100&nbsp;%.</p></li>
+          <li><button type="button" class="go" data-set='{"sat":true,"aw":true,"door":false,"t":45}'>Active l'anti-windup</button><p class="obs">L'intégrale est gelée tant que la sortie est saturée : elle s'arrête vers 60&nbsp;%, et le dépassement disparaît.</p></li>
+          <li><button type="button" class="go" data-set='{"sat":true,"aw":true,"door":true,"t":250}'>Et la porte ?</button><p class="obs">I passe de 60&nbsp;% à 80&nbsp;% : l'intégrale contient toujours la puissance de maintien.</p></li>
+        </ol>
+      </section>
+      <section class="card cb" data-ch="6" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"Kp":2,"iOn":false,"dOn":false,"door":false,"t":60}'>Essai de pompage : P seul, Kp = 2</button><p class="obs">Oscillations bien amorties. On monte Kp par petits pas.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":4.05,"iOn":false,"dOn":false,"door":false,"t":120}'>Kp = 4,05</button><p class="obs">Les oscillations ne s'amortissent plus : Kcr&nbsp;≈&nbsp;4,05. Clique « Retenir la mesure » plus bas : la période est mesurée automatiquement.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":0.294,"iOn":true,"Ti":30,"dOn":false,"door":true,"t":60}'>Méthode λ, λ = 30 s</button><p class="obs">Réponse douce, sans dépassement, très robuste. Lente : environ 90&nbsp;s.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":0.833,"iOn":true,"Ti":30,"dOn":false,"door":true,"t":40}'>Méthode λ, λ = 8 s</button><p class="obs">Trois fois plus rapide, toujours sans dépassement. λ est un bouton de vitesse prévisible.</p></li>
+          <li><button type="button" class="go" data-set='{"Kp":2.43,"iOn":true,"Ti":7.7,"dOn":true,"Td":1.93,"door":true,"t":40}'>Ziegler–Nichols PID</button><p class="obs">Rapide mais nerveux : 12&nbsp;% de dépassement, la perturbation est très bien rejetée. Bon point de départ, à adoucir.</p></li>
+        </ol>
+      </section>
+      <section class="card cb" data-ch="7" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"proc":"moteur","start":"chaud","sat":true,"aw":true,"door":true,"Kp":0.2,"iOn":true,"Ti":1.2,"dOn":false,"t":3}'>Moteur en PI</button><p class="obs">800 → 1&nbsp;000&nbsp;tr/min en 1,9&nbsp;s avec 15&nbsp;% de dépassement. Avec un PI, impossible de descendre sous 1,5&nbsp;s sans dépasser.</p></li>
+          <li><button type="button" class="go" data-set='{"proc":"moteur","Kp":0.4,"iOn":true,"Ti":0.8,"dOn":true,"Td":0.1,"t":3}'>Moteur avec D</button><p class="obs">Avec D, on double Kp : plus rapide et moins de dépassement. Sur un procédé à deux inerties, D compense la seconde. À toi d'aller plus loin (défi).</p></li>
+          <li><button type="button" class="go" data-set='{"proc":"cuve","start":"froid","sat":true,"aw":true,"door":true,"Kp":5,"iOn":false,"dOn":false,"t":300}'>Cuve en P seul</button><p class="obs">Aucune erreur sur le changement de consigne : la cuve intègre déjà. Mais au soutirage, il reste 6&nbsp;% d'écart&nbsp;=&nbsp;30&nbsp;%&nbsp;/&nbsp;Kp. Ajoute I pour l'annuler.</p></li>
+          <li><button type="button" class="go" data-set='{"proc":"four","start":"froid","sat":false,"aw":false,"door":false,"Kp":1.25,"iOn":true,"Ti":30,"dOn":false,"Ts":4,"t":40}'>Four échantillonné toutes les 4 s</button><p class="obs">Ts&nbsp;=&nbsp;4&nbsp;s, autant que le retard : le dépassement passe de 5&nbsp;% à 30&nbsp;%. Règle : Ts&nbsp;≤&nbsp;τ/10, et bien en dessous du retard θ.</p></li>
+        </ol>
+      </section>
+
+      <section class="card cb" data-ch="8" hidden>
+        <h3>Pas à pas</h3>
+        <ol class="steps">
+          <li><button type="button" class="go" data-set='{"start":"chaud","Ts":0.1,"Kp":2,"iOn":true,"Ti":20,"dOn":true,"Td":2,"N":5,"door":false,"t":4.8}'>Le FB au changement de consigne</button><p class="obs">Lis la trace plus bas : au cycle où SP passe de 180 à 200&nbsp;°C, e saute de 20&nbsp;°C et P de 40&nbsp;%. D ne bouge pas : elle regarde la mesure, qui ne réagira qu'après le retard de 4&nbsp;s.</p></li>
+          <li><button type="button" class="go" data-set='{"start":"froid","Ts":0.1,"t":4.8}'>Démarrage à froid</button><p class="obs">Dès l'échelon, u calculée vaut 360&nbsp;% : la sortie est en butée et les lignes sont marquées « gel ». L'intégrale n'avance plus tant que la sortie est saturée (section 6 du code).</p></li>
+          <li><button type="button" class="go" data-set='{"start":"chaud","Ts":0.1,"t":9.5}'>Quand la mesure bouge</button><p class="obs">Après 5&nbsp;s&nbsp;+&nbsp;4&nbsp;s de retard, PV monte : D devient négative et freine. Compare la colonne D à la formule de la section 4.</p></li>
+          <li><button type="button" class="go" data-set='{"start":"chaud","Ts":2,"t":40}'>OB30 à 2 s au lieu de 100 ms</button><p class="obs">Même réglage, automate vingt fois plus lent : le dépassement passe de 11 à 27&nbsp;%. Le régulateur voit la mesure trop tard.</p></li>
+        </ol>
+      </section>
+
+      <section class="card calc" id="calc" aria-live="off"></section>
+
+      <!-- Les maths -->
+      <section class="card mx cb" data-ch="0">
+        <h3>Les maths, sans magie</h3>
+        <p>La température court vers sa valeur finale, d'autant plus lentement que τ est grand :</p>
+        <div class="mf"><math display="block"><mi>τ</mi><mfrac><mrow><mi>d</mi><mi>T</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>+</mo><mi>T</mi><mo>=</mo><msub><mi>T</mi><mi>a</mi></msub><mo>+</mo><mi>K</mi><mo>·</mo><mi>u</mi><mo stretchy="false">(</mo><mi>t</mi><mo>−</mo><mi>θ</mi><mo stretchy="false">)</mo></math></div>
+        <dl class="three">
+          <div><dt>K = 3 °C/%</dt><dd>Gain statique : de combien monte la température finale pour 1&nbsp;% de puissance.</dd></div>
+          <div><dt>τ = 30 s</dt><dd>Constante de temps, l'inertie : 63&nbsp;% du chemin en τ, 95&nbsp;% en 3τ, 99&nbsp;% en 5τ.</dd></div>
+          <div><dt>θ = 4 s</dt><dd>Retard pur : le temps mort où rien ne bouge.</dd></div>
+        </dl>
+        <p>Pour un échelon de puissance u appliqué à t₀, la solution est :</p>
+        <div class="mf"><math display="block"><mi>T</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><msub><mi>T</mi><mi>a</mi></msub><mo>+</mo><mi>K</mi><mi>u</mi><mrow><mo>(</mo><mn>1</mn><mo>−</mo><msup><mi>e</mi><mrow><mo>−</mo><mfrac><mrow><mi>t</mi><mo>−</mo><msub><mi>t</mi><mn>0</mn></msub><mo>−</mo><mi>θ</mi></mrow><mi>τ</mi></mfrac></mrow></msup><mo>)</mo></mrow></math></div>
+        <div class="live">Avec u&nbsp;=&nbsp;<b data-v="u">40</b>&nbsp;% : T∞&nbsp;=&nbsp;20&nbsp;+&nbsp;3&nbsp;×&nbsp;<b data-v="u">40</b>&nbsp;=&nbsp;<b data-v="Tinf">140</b>&nbsp;°C. À t&nbsp;=&nbsp;5&nbsp;+&nbsp;4&nbsp;+&nbsp;30&nbsp;=&nbsp;39&nbsp;s : T&nbsp;=&nbsp;20&nbsp;+&nbsp;0,632&nbsp;×&nbsp;<b data-v="dT">120</b>&nbsp;=&nbsp;<b data-v="T63">95,8</b>&nbsp;°C.</div>
+        <p>En automatique, on écrit ce même four sous forme de fonction de transfert :</p>
+        <div class="mf"><math display="block"><mi>G</mi><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>K</mi><msup><mi>e</mi><mrow><mo>−</mo><mi>θ</mi><mi>s</mi></mrow></msup></mrow><mrow><mn>1</mn><mo>+</mo><mi>τ</mi><mi>s</mi></mrow></mfrac></math></div>
+        <p>C'est le « premier ordre avec retard ». Il décrit honnêtement une grande partie des boucles de température, de pression et de débit. Retiens ses trois nombres : on s'en sert au chapitre 7 pour calculer un réglage.</p>
+      </section>
+      <section class="card mx cb" data-ch="1" hidden>
+        <h3>Les maths, sans magie</h3>
+        <p>La loi de commande tient en une ligne :</p>
+        <div class="mf"><math display="block"><mi>u</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><msub><mi>K</mi><mi>p</mi></msub><mo>·</mo><mi>e</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mspace width="1.2em"/><mtext>avec</mtext><mspace width="0.6em"/><mi>e</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><mi>S</mi><mi>P</mi><mo>−</mo><mi>P</mi><mi>V</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo></math></div>
+        <p>Kp s'exprime en %/°C : avec Kp&nbsp;=&nbsp;<b data-v="Kp">1,00</b>, chaque degré d'écart donne <b data-v="Kp">1,00</b>&nbsp;% de puissance.</p>
+        <h4>Pourquoi l'erreur ne s'annule jamais</h4>
+        <p>Pour tenir 200&nbsp;°C, le four a besoin de 60&nbsp;% de puissance. Or avec P seul, u&nbsp;=&nbsp;Kp·e : si l'écart était nul, la puissance serait nulle et le four refroidirait. <b>L'action P a besoin d'un écart pour agir.</b></p>
+        <p>En régime établi, les deux équations se rencontrent :</p>
+        <div class="mf"><math display="block"><mi>P</mi><msub><mi>V</mi><mi>∞</mi></msub><mo>=</mo><msub><mi>T</mi><mi>a</mi></msub><mo>+</mo><mi>K</mi><msub><mi>u</mi><mi>∞</mi></msub><mspace width="0.8em"/><mtext>et</mtext><mspace width="0.8em"/><msub><mi>u</mi><mi>∞</mi></msub><mo>=</mo><msub><mi>K</mi><mi>p</mi></msub><msub><mi>e</mi><mi>∞</mi></msub></math></div><div class="mf"><math display="block"><mo>⟹</mo><mspace width="0.5em"/><msub><mi>e</mi><mi>∞</mi></msub><mo>=</mo><mfrac><mrow><mi>S</mi><mi>P</mi><mo>−</mo><msub><mi>T</mi><mi>a</mi></msub></mrow><mrow><mn>1</mn><mo>+</mo><mi>K</mi><mo>·</mo><msub><mi>K</mi><mi>p</mi></msub></mrow></mfrac></math></div>
+        <div class="live">e∞&nbsp;=&nbsp;180&nbsp;/&nbsp;(1&nbsp;+&nbsp;3&nbsp;×&nbsp;<b data-v="Kp">1,00</b>)&nbsp;=&nbsp;<b data-v="eTh">45,0</b>&nbsp;°C. Simulé : <b data-v="eSim">45,0</b>&nbsp;°C. Le four reçoit alors u∞&nbsp;=&nbsp;Kp&nbsp;×&nbsp;e∞&nbsp;=&nbsp;<b data-v="uInf">45,0</b>&nbsp;%.</div>
+        <p>Le produit K·Kp&nbsp;=&nbsp;<b data-v="KKp">3,00</b> est le <b>gain de boucle</b>. Plus il est grand, plus l'erreur est petite… et plus la boucle est nerveuse. Ici, elle devient instable vers K·Kp&nbsp;≈&nbsp;12, soit Kp&nbsp;≈&nbsp;4,1.</p>
+        <p>Porte ouverte, il faut 20&nbsp;% de plus : e∞&nbsp;=&nbsp;(180&nbsp;+&nbsp;3&nbsp;×&nbsp;20)&nbsp;/&nbsp;(1&nbsp;+&nbsp;3·Kp)&nbsp;=&nbsp;<b data-v="eDTh">60,0</b>&nbsp;°C. Simulé : <b data-v="eDSim">porte fermée</b>.</p>
+      </section>
+      <section class="card mx cb" data-ch="2" hidden>
+        <h3>Les maths, sans magie</h3>
+        <p>On ajoute à P l'intégrale de l'écart depuis le début :</p>
+        <div class="mf"><math display="block"><mi>u</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><msub><mi>K</mi><mi>p</mi></msub><mrow><mo>[</mo><mi>e</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>+</mo><mfrac><mn>1</mn><msub><mi>T</mi><mi>i</mi></msub></mfrac><msubsup><mo>∫</mo><mn>0</mn><mi>t</mi></msubsup><mi>e</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mspace width="0.17em"/><mi>d</mi><mi>x</mi><mo>]</mo></mrow></math></div>
+        <p>Ti est le temps d'intégrale, en secondes. Attention, c'est un inverse : <b>Ti petit = intégrale forte</b>. En forme parallèle, on écrit Ki&nbsp;=&nbsp;Kp/Ti&nbsp;=&nbsp;<b data-v="Ki">0,025</b>&nbsp;%/(°C·s).</p>
+        <h4>Ce que veut dire Ti</h4>
+        <p>Si l'écart restait constant, l'action I rattraperait l'action P en exactement Ti secondes :</p>
+        <svg class="mini" viewBox="0 0 340 130" role="img" aria-label="Avec un écart constant, la droite de l'action I rejoint le palier de l'action P au bout de Ti secondes">
+          <text x="34" y="18">si l'écart e reste constant</text>
+          <line x1="30" y1="104" x2="334" y2="104" class="ax"/><line x1="30" y1="24" x2="30" y2="104" class="ax"/>
+          <line x1="30" y1="64" x2="330" y2="64" class="mp"/>
+          <line x1="30" y1="104" x2="330" y2="24" class="mi"/>
+          <line x1="180" y1="64" x2="180" y2="104" class="md"/>
+          <text x="40" y="56" class="tp">P = Kp·e, tout de suite</text>
+          <text x="96" y="98" class="ti">I = Kp·e·t / Ti</text>
+          <text x="180" y="122" text-anchor="middle" class="tt">Ti</text>
+          <text x="330" y="122" text-anchor="end">t</text>
+        </svg>
+        <h4>Pourquoi l'erreur statique disparaît</h4>
+        <p>En régime établi, plus rien ne bouge, donc I est constante :</p>
+        <div class="mf"><math display="block"><mfrac><mrow><mi>d</mi><mi>I</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><mfrac><msub><mi>K</mi><mi>p</mi></msub><msub><mi>T</mi><mi>i</mi></msub></mfrac><mo>·</mo><mi>e</mi><mo>=</mo><mn>0</mn><mspace width="0.8em"/><mo>⟹</mo><mspace width="0.8em"/><mi>e</mi><mo>=</mo><mn>0</mn></math></div>
+        <p>L'intégrale ne peut s'arrêter de bouger que lorsque l'écart est nul. Elle cherche, seule, la puissance qu'il faut.</p>
+        <h4>Ce que calcule l'automate à chaque cycle</h4>
+        <div class="mf"><math display="block"><msub><mi>I</mi><mi>k</mi></msub><mo>=</mo><msub><mi>I</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mfrac><mrow><msub><mi>K</mi><mi>p</mi></msub><mo>·</mo><msub><mi>T</mi><mi>s</mi></msub></mrow><msub><mi>T</mi><mi>i</mi></msub></mfrac><mo>·</mo><msub><mi>e</mi><mi>k</mi></msub></math></div>
+        <div class="live">À t&nbsp;=&nbsp;<b data-v="tc">60,0</b>&nbsp;s : I&nbsp;=&nbsp;<b data-v="Iprev">0,00</b>&nbsp;+&nbsp;<b data-v="Kp">1,50</b>&nbsp;×&nbsp;0,1&nbsp;/&nbsp;<b data-v="Ti">60,0</b>&nbsp;×&nbsp;<b data-v="ec">32,73</b>&nbsp;=&nbsp;<b data-v="Inew">0,00</b>&nbsp;%<span data-v="iNote"></span></div>
+        <p>Porte cochée, compare I juste avant l'ouverture (<b data-v="Ibef">—</b>&nbsp;%) et à la fin (<b data-v="Iend">—</b>&nbsp;%).</p>
+      </section>
+      <section class="card mx cb" data-ch="3" hidden>
+        <h3>Les maths, sans magie</h3>
+        <p>Le PID complet ajoute la dérivée de l'écart :</p>
+        <div class="mf"><math display="block"><mi>u</mi><mo>=</mo><msub><mi>K</mi><mi>p</mi></msub><mrow><mo>[</mo><mi>e</mi><mo>+</mo><mfrac><mn>1</mn><msub><mi>T</mi><mi>i</mi></msub></mfrac><mo>∫</mo><mi>e</mi><mspace width="0.17em"/><mi>d</mi><mi>x</mi><mo>+</mo><msub><mi>T</mi><mi>d</mi></msub><mfrac><mrow><mi>d</mi><mi>e</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>]</mo></mrow></math></div>
+        <h4>D, c'est une prédiction</h4>
+        <p>Au premier ordre (Taylor), l'écart Td secondes plus tard vaut :</p>
+        <div class="mf"><math display="block"><mi>e</mi><mo stretchy="false">(</mo><mi>t</mi><mo>+</mo><msub><mi>T</mi><mi>d</mi></msub><mo stretchy="false">)</mo><mo>≈</mo><mi>e</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>+</mo><msub><mi>T</mi><mi>d</mi></msub><mfrac><mrow><mi>d</mi><mi>e</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac></math></div><div class="mf"><math display="block"><mo>⟹</mo><mspace width="0.5em"/><msub><mi>K</mi><mi>p</mi></msub><mrow><mo>(</mo><mi>e</mi><mo>+</mo><msub><mi>T</mi><mi>d</mi></msub><mfrac><mrow><mi>d</mi><mi>e</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>)</mo></mrow><mo>≈</mo><msub><mi>K</mi><mi>p</mi></msub><mo>·</mo><mi>e</mi><mo stretchy="false">(</mo><mi>t</mi><mo>+</mo><msub><mi>T</mi><mi>d</mi></msub><mo stretchy="false">)</mo></math></div>
+        <p><b>P + D, c'est l'action P appliquée à l'écart prévu Td secondes plus tard.</b> Pendant la montée, l'écart diminue (de/dt&nbsp;&lt;&nbsp;0) : D est négative, elle freine.</p>
+        <div class="live">À t&nbsp;=&nbsp;<b data-v="tc">24,0</b>&nbsp;s : pente de l'écart&nbsp;=&nbsp;<b data-v="sl">0,00</b>&nbsp;°C/s, donc D&nbsp;=&nbsp;<b data-v="Kp">2,00</b>&nbsp;×&nbsp;<b data-v="Td">2,0</b>&nbsp;×&nbsp;(<b data-v="sl">0,00</b>)&nbsp;=&nbsp;<b data-v="Dc">0,0</b>&nbsp;%. Température prévue à t&nbsp;+&nbsp;Td&nbsp;=&nbsp;<b data-v="tPred">26,0</b>&nbsp;s : <b data-v="pvPred">—</b>&nbsp;°C.<span data-v="dNote"></span></div>
+        <p>L'automate calcule la pente avec deux mesures successives :</p>
+        <div class="mf"><math display="block"><msub><mi>D</mi><mi>k</mi></msub><mo>=</mo><msub><mi>K</mi><mi>p</mi></msub><msub><mi>T</mi><mi>d</mi></msub><mfrac><mrow><msub><mi>e</mi><mi>k</mi></msub><mo>−</mo><msub><mi>e</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow><msub><mi>T</mi><mi>s</mi></msub></mfrac></math></div>
+        <p>Ici, on dérive la mesure (−dPV/dt) plutôt que l'écart : c'est pareil tant que la consigne ne bouge pas. Le chapitre suivant explique pourquoi.</p>
+        <h4>Pourquoi trop de D déstabilise</h4>
+        <p>La pente mesurée maintenant résulte d'une commande vieille de θ&nbsp;=&nbsp;4&nbsp;s. Prédire plus loin que ce que le retard permet amplifie les erreurs de prédiction. Repère pratique pour un procédé avec retard : Td autour de θ/2.</p>
+        <h4>Les trois actions, côte à côte</h4>
+        <div class="sum">
+          <div><b style="color:var(--p)">P = Kp·e</b>la hauteur de l'écart, maintenant</div>
+          <div><b style="color:var(--i)">I = (Kp/Ti)·∫e</b>la surface accumulée, depuis le début</div>
+          <div><b style="color:var(--d)">D = Kp·Td·de/dt</b>la pente, donc la tendance</div>
+        </div>
+      </section>
+      <section class="card mx cb" data-ch="4" hidden>
+        <h3>Les maths, sans magie</h3>
+        <h4>1. D amplifie le bruit</h4>
+        <p>Si la mesure saute de quelques dixièmes de degré d'un cycle à l'autre, la pente calculée vaut ce saut divisé par Ts&nbsp;=&nbsp;0,1&nbsp;s : énorme.</p>
+        <div class="live">Bruit σ&nbsp;=&nbsp;0,5&nbsp;°C → écart typique entre deux mesures&nbsp;≈&nbsp;0,5&nbsp;×&nbsp;√2&nbsp;=&nbsp;0,71&nbsp;°C → pente&nbsp;≈&nbsp;7,1&nbsp;°C/s → agitation de D&nbsp;≈&nbsp;Kp&nbsp;×&nbsp;Td&nbsp;×&nbsp;7,1&nbsp;=&nbsp;<b data-v="dNoise">28</b>&nbsp;% (sans filtre).</div>
+        <p>Le remède : filtrer D par un premier ordre de constante de temps Td/N :</p>
+        <div class="mf"><math display="block"><mi>D</mi><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><msub><mi>K</mi><mi>p</mi></msub><msub><mi>T</mi><mi>d</mi></msub><mi>s</mi></mrow><mrow><mn>1</mn><mo>+</mo><mfrac><msub><mi>T</mi><mi>d</mi></msub><mi>N</mi></mfrac><mi>s</mi></mrow></mfrac></math></div>
+        <p>Pour les variations rapides, le gain de D plafonne alors à Kp·N&nbsp;=&nbsp;<b data-v="KpN">∞</b> au lieu de croître sans limite. Valeurs usuelles : N&nbsp;=&nbsp;5 à 20. Dans PID_Compact (TIA Portal), c'est le coefficient de retard de la dérivée : 0,2 par défaut, soit N&nbsp;=&nbsp;5.</p>
+        <h4>2. Le coup de dérivée</h4>
+        <p>Quand la consigne saute de ΔSP&nbsp;=&nbsp;180&nbsp;°C, l'écart saute aussi, en un seul cycle :</p>
+        <div class="mf"><math display="block"><msub><mi>D</mi><mtext>pic</mtext></msub><mo>=</mo><msub><mi>K</mi><mi>p</mi></msub><mo>·</mo><msub><mi>T</mi><mi>d</mi></msub><mo>·</mo><mfrac><mrow><mi>Δ</mi><mi>S</mi><mi>P</mi></mrow><msub><mi>T</mi><mi>s</mi></msub></mfrac></math></div>
+        <div class="live">Sans filtre : <b data-v="Kp">2,00</b>&nbsp;×&nbsp;<b data-v="Td">2,0</b>&nbsp;×&nbsp;180&nbsp;/&nbsp;0,1&nbsp;=&nbsp;<b data-v="kick">7 200</b>&nbsp;%. Avec le filtre actuel : Kp·Td·ΔSP&nbsp;/&nbsp;(Td/N&nbsp;+&nbsp;Ts)&nbsp;=&nbsp;<b data-v="kickN">7 200</b>&nbsp;%.</div>
+        <p>Le remède : dériver −PV au lieu de e. La mesure, elle, ne saute jamais. Tant que SP est constante, de/dt&nbsp;=&nbsp;−dPV/dt : même freinage, sans le pic. Dans PID_Compact, c'est la pondération de l'action D, à 0 par défaut.</p>
+      </section>
+      <section class="card mx cb" data-ch="5" hidden>
+        <h3>Les maths, sans magie</h3>
+        <p>Pendant la saturation, u reste à 100&nbsp;% quoi que calcule le régulateur. Mais l'intégrale continue d'additionner l'écart, énorme au démarrage : I grimpe sans aucun effet sur le four.</p>
+        <div class="live">Maximum atteint par I : <b data-v="Imx">117</b>&nbsp;%. Pour tenir 200&nbsp;°C, 60&nbsp;% suffisent (u∞&nbsp;=&nbsp;180&nbsp;/&nbsp;3).</div>
+        <h4>Le dépassement rembourse la dette</h4>
+        <p>Pour faire redescendre I, il faut une surface d'écart négative : le four doit passer au-dessus de la consigne. Plus l'intégrale s'est emballée, plus le dépassement est grand. La surface hachurée, c'est la dette qu'on rembourse.</p>
+        <h4>L'anti-windup par blocage</h4>
+        <p>À chaque cycle, l'automate fait le calcul habituel :</p>
+        <div class="mf"><math display="block"><msub><mi>I</mi><mi>k</mi></msub><mo>=</mo><msub><mi>I</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mfrac><mrow><msub><mi>K</mi><mi>p</mi></msub><mo>·</mo><msub><mi>T</mi><mi>s</mi></msub></mrow><msub><mi>T</mi><mi>i</mi></msub></mfrac><mo>·</mo><msub><mi>e</mi><mi>k</mi></msub></math></div>
+        <p>… sauf si la sortie calculée dépasse 100&nbsp;% alors que e&nbsp;&gt;&nbsp;0 (ou passe sous 0&nbsp;% alors que e&nbsp;&lt;&nbsp;0). Dans ce cas, on n'intègre pas ce cycle : I<sub>k</sub>&nbsp;=&nbsp;I<sub>k−1</sub>.</p>
+        <p>L'intégrale s'arrête alors vers 60&nbsp;%, la puissance de maintien. Autre méthode courante : le recalcul (back-calculation), qui décharge I en proportion du dépassement de limite. Les blocs PID industriels, dont PID_Compact, intègrent un anti-windup ; sur un PID écrit à la main, c'est à toi de le coder.</p>
+        <p><b>À retenir :</b> en régime établi, l'intégrale contient la puissance de maintien. Porte fermée, 60&nbsp;% ; porte ouverte, 80&nbsp;%.</p>
+      </section>
+      <section class="card mx cb" data-ch="6" hidden>
+        <h3>Méthode 1 · Le pompage</h3>
+        <p>Ziegler–Nichols en boucle fermée. Actions I et D coupées, on monte Kp jusqu'à des oscillations qui ne s'amortissent plus : c'est le gain critique Kcr. Leur période est Tcr.</p>
+        <div class="live" id="zMeas">Coupe les actions I et D pour faire l'essai.</div>
+        <div class="zin">
+          <label>Kcr<input id="zKcr" type="number" step="0.05" min="0" inputmode="decimal"></label>
+          <label>Tcr (s)<input id="zTcr" type="number" step="0.1" min="0" inputmode="decimal"></label>
+          <button type="button" class="go" id="zTake">Retenir la mesure</button>
+        </div>
+        <p class="msg" id="zMsg"></p>
+        <div class="scroll"><table class="tbl">
+          <thead><tr><th>Réglage</th><th>Kp</th><th>Ti</th><th>Td</th></tr></thead>
+          <tbody>
+            <tr><th>P</th><td><b id="zPKp">—</b><small>0,5·Kcr</small></td><td>—</td><td>—</td></tr>
+            <tr><th>PI</th><td><b id="zPIKp">—</b><small>0,45·Kcr</small></td><td><b id="zPITi">—</b><small>Tcr / 1,2</small></td><td>—</td></tr>
+            <tr><th>PID</th><td><b id="zPIDKp">—</b><small>0,6·Kcr</small></td><td><b id="zPIDTi">—</b><small>Tcr / 2</small></td><td><b id="zPIDTd">—</b><small>Tcr / 8</small></td></tr>
+          </tbody>
+        </table></div>
+        <div class="btns"><button type="button" class="go" data-zn="P" disabled>Appliquer P</button><button type="button" class="go" data-zn="PI" disabled>Appliquer PI</button><button type="button" class="go" data-zn="PID" disabled>Appliquer PID</button></div>
+        <p>Z-N vise une oscillation qui perd les trois quarts de son amplitude à chaque période : rapide mais nerveux. On l'adoucit souvent en divisant Kp par 1,5 à 2.</p>
+        <h3 style="margin-top:20px">Méthode 2 · La méthode λ</h3>
+        <p>On reprend les trois nombres du chapitre 1 (K&nbsp;=&nbsp;3&nbsp;°C/%, τ&nbsp;=&nbsp;30&nbsp;s, θ&nbsp;=&nbsp;4&nbsp;s) et on choisit λ, la constante de temps voulue pour la boucle fermée :</p>
+        <div class="mf"><math display="block"><msub><mi>K</mi><mi>p</mi></msub><mo>=</mo><mfrac><mi>τ</mi><mrow><mi>K</mi><mo stretchy="false">(</mo><mi>λ</mi><mo>+</mo><mi>θ</mi><mo stretchy="false">)</mo></mrow></mfrac><mo>,</mo><mspace width="1em"/><msub><mi>T</mi><mi>i</mi></msub><mo>=</mo><mi>τ</mi></math></div>
+        <div class="ctl" style="--c:var(--pv)"><div class="cl"><label class="lb" for="lam">Constante de temps voulue</label><output class="num" id="oLam">λ = 10,0 s</output></div><div class="cr"><input type="range" id="lam" min="2" max="40" step="0.5" value="10"></div></div>
+        <div class="live">Kp&nbsp;=&nbsp;30&nbsp;/&nbsp;(3&nbsp;×&nbsp;(λ&nbsp;+&nbsp;4))&nbsp;=&nbsp;<b id="lKp">0,714</b>&nbsp;%/°C, Ti&nbsp;=&nbsp;30&nbsp;s. Temps de réponse prévu&nbsp;≈&nbsp;θ&nbsp;+&nbsp;3λ&nbsp;=&nbsp;<b id="lTr">34</b>&nbsp;s.</div>
+        <button type="button" class="go" id="lamGo">Appliquer ce réglage</button>
+        <p>λ&nbsp;=&nbsp;τ : doux et très robuste. λ&nbsp;=&nbsp;θ : vif, proche de la règle SIMC de Skogestad. Entre les deux, λ règle la vitesse sans créer de dépassement.</p>
+        <h4>Et dans TIA Portal ?</h4>
+        <p>PID_Compact propose deux optimisations automatiques bâties sur les mêmes idées : l'optimisation préalable analyse la réponse à un échelon de sortie, comme au chapitre 1 ; l'optimisation fine provoque une oscillation limitée autour de la consigne, comme le pompage. Comprendre ces méthodes, c'est savoir juger le réglage qu'il propose.</p>
+      </section>
+      <section class="card mx cb" data-ch="7" hidden>
+        <h3>Fiche mémo · si j'augmente…</h3>
+        <div class="scroll"><table class="tbl memo">
+          <thead><tr><th></th><th>Rapidité</th><th>Dépassement</th><th>Erreur statique</th><th>Stabilité</th></tr></thead>
+          <tbody>
+            <tr><th style="color:var(--p)">Kp</th><td>↑</td><td>↑</td><td>↓ sans s'annuler</td><td>↓</td></tr>
+            <tr><th style="color:var(--i)">I (Ti ↓)</th><td>↑</td><td>↑</td><td>annulée</td><td>↓</td></tr>
+            <tr><th style="color:var(--d)">D (Td ↑)</th><td>≈</td><td>↓ puis ↑</td><td>aucun effet</td><td>↑ puis ↓</td></tr>
+            <tr><th>Ts</th><td>↓</td><td>↑</td><td>aucun effet</td><td>↓</td></tr>
+          </tbody>
+        </table></div>
+        <h4>Deux écritures du même PID</h4>
+        <div class="mf"><math display="block"><mtext>standard :</mtext><mspace width="0.5em"/><msub><mi>K</mi><mi>p</mi></msub><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mfrac><mn>1</mn><mrow><msub><mi>T</mi><mi>i</mi></msub><mi>s</mi></mrow></mfrac><mo>+</mo><msub><mi>T</mi><mi>d</mi></msub><mi>s</mi><mo>)</mo></mrow></math></div><div class="mf"><math display="block"><mtext>parallèle :</mtext><mspace width="0.5em"/><msub><mi>K</mi><mi>p</mi></msub><mo>+</mo><mfrac><msub><mi>K</mi><mi>i</mi></msub><mi>s</mi></mfrac><mo>+</mo><msub><mi>K</mi><mi>d</mi></msub><mi>s</mi></math></div>
+        <p>Passage de l'une à l'autre : Ki&nbsp;=&nbsp;Kp/Ti et Kd&nbsp;=&nbsp;Kp·Td. PID_Compact utilise la forme standard (gain, Ti, Td) : vérifie toujours laquelle attend ton bloc avant de recopier des valeurs.</p>
+        <h4>La méthode terrain</h4>
+        <ol class="olist">
+          <li><b>Sens d'action et limites.</b> En chauffage, si la mesure monte, la sortie doit baisser. Pour un refroidissement, on inverse le sens (option prévue dans PID_Compact). Vérifie les bornes de sortie.</li>
+          <li><b>Identifier en manuel.</b> Un échelon de 10 à 20&nbsp;% de sortie, puis lire K, τ et θ (chapitre 1).</li>
+          <li><b>Choisir la structure.</b> PI dans la grande majorité des boucles ; PID pour un procédé lent à plusieurs inerties avec une mesure propre ; P seul pour un niveau tampon.</li>
+          <li><b>Premier réglage calculé.</b> Méthode λ (λ entre θ et τ), ou Ziegler–Nichols si l'on ne peut faire qu'un essai de pompage.</li>
+          <li><b>Tester petit.</b> Un petit échelon de consigne, puis une perturbation réelle ou simulée.</li>
+          <li><b>Affiner une action à la fois</b>, par pas de ×1,5 ou ÷1,5, en notant chaque essai.</li>
+          <li><b>Contrôler l'échantillonnage.</b> Ts&nbsp;≤&nbsp;τ/10 : sur S7, le bloc tourne dans un OB d'alarme cyclique.</li>
+          <li><b>Documenter</b> les valeurs retenues et la courbe d'essai dans le dossier.</li>
+        </ol>
+        <h4>Structures habituelles</h4>
+        <div class="scroll"><table class="tbl">
+          <thead><tr><th>Boucle</th><th>Structure</th><th>Pourquoi</th></tr></thead>
+          <tbody>
+            <tr><th>Débit</th><td>PI</td><td>rapide et bruité : pas de D, Ti de quelques secondes</td></tr>
+            <tr><th>Pression</th><td>PI</td><td>souvent rapide ; D rarement utile</td></tr>
+            <tr><th>Température</th><td>PI ou PID</td><td>lente, plusieurs inerties, mesure propre : D aide</td></tr>
+            <tr><th>Niveau tampon</th><td>P ou PI doux</td><td>intégrateur : on veut lisser le débit de sortie, pas tenir le niveau au millimètre</td></tr>
+            <tr><th>Vitesse moteur</th><td>PI (souvent dans le variateur)</td><td>le variateur fait la boucle rapide ; l'automate donne la consigne</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <section class="card cb" data-ch="8" hidden>
+        <h3>La trace de l'automate</h3>
+        <p>Chaque ligne est un appel du FB, à partir du curseur : ce que tu verrais en surveillant le DB d'instance cycle après cycle.</p>
+        <div class="btns"><button type="button" class="go" id="trPrev">← Cycles précédents</button><button type="button" class="go" id="trNext">Cycles suivants →</button></div>
+        <div class="scroll"><table class="tbl trc num" id="trace"></table></div>
+        <p class="msg">« gel » : sortie en butée, l'intégrale n'est pas mise à jour ce cycle.</p>
+      </section>
+      <section class="card mx cb" data-ch="8" hidden>
+        <h3>Le bloc FB_PID_Pedago</h3>
+        <p>Source SCL pour TIA Portal (S7-1200 et S7-1500). Commentaires sans accents, pour un import sans souci d'encodage.</p>
+        <div class="btns"><button type="button" class="go" id="sclCopy">Copier le code</button><button type="button" class="go app-only" id="sclDl" hidden>Télécharger FB_PID_Pedago.scl</button></div>
+        <p class="msg" id="sclMsg"></p>
+        <pre class="code" id="scl">FUNCTION_BLOCK "FB_PID_Pedago"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+// PID forme standard : u = Kp * [ e + 1/Ti * integrale(e) + Td * de/dt ]
+// A appeler dans un OB d'alarme cyclique de periode Ts (ex. OB30 a 100 ms)
+   VAR_INPUT
+      Consigne : Real;   // SP, en unite physique (degC)
+      Mesure : Real;   // PV, meme unite
+      Kp : Real := 2.0;   // gain proportionnel (%/degC)
+      Ti : Real := 20.0;   // temps d'integrale (s) ; 0 = pas d'action I
+      Td : Real := 2.0;   // temps de derivee (s) ; 0 = pas d'action D
+      N : Real := 5.0;   // filtre de D : constante de temps Td/N ; 0 = sans filtre
+      Ts : Real := 0.1;   // periode d'appel (s) = periode de l'OB
+      SortieMin : Real := 0.0;   // limites de la commande (%)
+      SortieMax : Real := 100.0;
+      Manuel : Bool;   // TRUE = sortie imposee
+      SortieManu : Real;   // sortie en mode manuel (%)
+   END_VAR
+
+   VAR_OUTPUT
+      Sortie : Real;   // commande u (%)
+      Ecart : Real;   // e = SP - PV
+      ActionP : Real;
+      ActionI : Real;
+      ActionD : Real;
+      Sature : Bool;   // TRUE si la sortie est en butee
+   END_VAR
+
+   VAR
+      statI : Real;   // memoire de l'integrale (%)
+      statD : Real;   // memoire de la derivee filtree (%)
+      statPvPrec : Real;   // mesure du cycle precedent
+      statPremier : Bool := TRUE;
+   END_VAR
+
+   VAR_TEMP
+      tmpTf : Real;
+      tmpI : Real;
+      tmpU : Real;
+   END_VAR
+
+
+BEGIN
+	// 1. Ecart (chauffage : la sortie monte quand la mesure est sous la consigne)
+	#Ecart := #Consigne - #Mesure;
+
+	// 2. Premier appel : on part de la mesure actuelle
+	IF #statPremier THEN
+	    #statPvPrec := #Mesure;
+	    #statPremier := FALSE;
+	END_IF;
+
+	// 3. Action P
+	#ActionP := #Kp * #Ecart;
+
+	// 4. Action D filtree, calculee sur la mesure (pas de coup de derivee)
+	IF #Td &gt; 0.0 THEN
+	    #tmpTf := 0.0;
+	    IF #N &gt; 0.0 THEN
+	        #tmpTf := #Td / #N;
+	    END_IF;
+	    #statD := (#tmpTf * #statD - #Kp * #Td * (#Mesure - #statPvPrec)) / (#tmpTf + #Ts);
+	ELSE
+	    #statD := 0.0;
+	END_IF;
+	#statPvPrec := #Mesure;
+	#ActionD := #statD;
+
+	// 5. Mode manuel : sortie imposee, integrale recalee pour une reprise sans a-coup
+	IF #Manuel THEN
+	    #Sortie := LIMIT(MN := #SortieMin, IN := #SortieManu, MX := #SortieMax);
+	    #statI := #Sortie - #ActionP - #ActionD;
+	    #ActionI := #statI;
+	    #Sature := FALSE;
+	    RETURN;
+	END_IF;
+
+	// 6. Action I avec anti-windup par blocage
+	#tmpI := #statI;
+	IF #Ti &gt; 0.0 THEN
+	    #tmpI := #statI + #Kp * #Ts / #Ti * #Ecart;
+	END_IF;
+	#tmpU := #ActionP + #tmpI + #ActionD;
+	IF (#tmpU &gt; #SortieMax AND #Ecart &gt; 0.0) OR (#tmpU &lt; #SortieMin AND #Ecart &lt; 0.0) THEN
+	    #tmpU := #ActionP + #statI + #ActionD;   // sortie en butee : on n'integre pas ce cycle
+	ELSE
+	    #statI := #tmpI;
+	END_IF;
+	#ActionI := #statI;
+
+	// 7. Limites de la commande
+	#Sortie := LIMIT(MN := #SortieMin, IN := #tmpU, MX := #SortieMax);
+	#Sature := #Sortie &lt;&gt; #tmpU;
+
+END_FUNCTION_BLOCK</pre>
+        <h4>L'appel dans l'OB30, avec tes réglages actuels</h4>
+        <pre class="code" id="obCall"></pre>
+        <div class="btns"><button type="button" class="go" id="obCopy">Copier l'appel</button></div>
+        <p class="msg" id="obMsg">Noms de variables d'exemple : remplace-les par tes mnémoniques.</p>
+        <h4>Ligne à ligne</h4>
+        <ol class="olist">
+          <li><b>Écart.</b> e&nbsp;=&nbsp;SP&nbsp;−&nbsp;PV pour un chauffage. Pour un refroidissement, on inverse : e&nbsp;=&nbsp;PV&nbsp;−&nbsp;SP.</li>
+          <li><b>Premier appel.</b> On mémorise la mesure actuelle. Sans ça, D verrait au démarrage un saut de 0 à 180&nbsp;°C en un cycle.</li>
+          <li><b>Action P.</b> Exactement le chapitre 2.</li>
+          <li><b>Action D filtrée sur la mesure.</b> Le filtre du chapitre 5 s'écrit T<sub>f</sub>·dD/dt&nbsp;+&nbsp;D&nbsp;=&nbsp;−Kp·Td·dPV/dt, avec T<sub>f</sub>&nbsp;=&nbsp;Td/N. Discrétisé sur un cycle :
+            <div class="mf"><math display="block"><msub><mi>D</mi><mi>k</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>T</mi><mi>f</mi></msub><msub><mi>D</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>K</mi><mi>p</mi></msub><msub><mi>T</mi><mi>d</mi></msub><mo stretchy="false">(</mo><mi>P</mi><msub><mi>V</mi><mi>k</mi></msub><mo>−</mo><mi>P</mi><msub><mi>V</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy="false">)</mo></mrow><mrow><msub><mi>T</mi><mi>f</mi></msub><mo>+</mo><msub><mi>T</mi><mi>s</mi></msub></mrow></mfrac></math></div>
+            Avec N&nbsp;=&nbsp;0 (T<sub>f</sub>&nbsp;=&nbsp;0), on retrouve la pente brute du chapitre 4.</li>
+          <li><b>Mode manuel.</b> La sortie est imposée et l'intégrale est recalée : I&nbsp;=&nbsp;sortie&nbsp;−&nbsp;P&nbsp;−&nbsp;D. Au retour en automatique, u repart exactement de la valeur manuelle : pas d'à-coup. Si Ti&nbsp;=&nbsp;0, cette valeur reste figée et sert de talon au P seul.</li>
+          <li><b>Action I et anti-windup.</b> L'incrément Kp·Ts/Ti·e du chapitre 3, refusé quand la sortie est en butée dans le sens de l'écart (chapitre 6).</li>
+          <li><b>Limites.</b> LIMIT borne la commande ; Sature signale la butée (utile pour une alarme ou un diagnostic).</li>
+        </ol>
+        <h4>Pourquoi un OB d'alarme cyclique</h4>
+        <p>Ti et Td sont en secondes, et le code les convertit avec Ts. Il faut donc que le bloc soit appelé à intervalle fixe et connu. Dans l'OB1, le temps de cycle varie à chaque tour : l'intégrale et la dérivée seraient fausses. On appelle le FB dans un OB d'alarme cyclique (OB30 à OB38), dont la période se règle dans ses propriétés, et on donne la même valeur à Ts. Repère : Ts&nbsp;≤&nbsp;τ/10, soit 3&nbsp;s au plus pour ce four ; 100&nbsp;ms laisse une bonne marge.</p>
+        <h4>Importer le bloc</h4>
+        <p>Dans l'arbre du projet, sous l'automate : Sources externes → ajouter un nouveau fichier externe (le .scl), puis clic droit sur la source → générer les blocs à partir de la source. Tu peux aussi créer un FB en SCL et y coller les déclarations et le code.</p>
+        <h4>Et PID_Compact ?</h4>
+        <p>Ce bloc sert à comprendre, et convient à une boucle simple. Sur site, PID_Compact apporte en plus l'optimisation automatique, la sortie MLI pour un relais statique, la surveillance des limites, l'éditeur de mise en service et le support Siemens. Ce que tu as appris ici te sert à régler et à diagnostiquer les deux.</p>
+      </section>
+
+      <section class="card defi" id="defi" aria-live="polite"></section>
+
+      <div class="pn">
+        <button type="button" id="prev">← Précédent</button>
+        <button type="button" id="reset">Réinitialiser</button>
+        <button type="button" class="nx" id="next">Suivant →</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<style>
+.foot{padding:18px max(4vw,16px) 30px;color:var(--mut);font-size:14px;border-top:1px solid var(--rule)}
+.foot p{margin:0;max-width:90ch}
+.lnk{margin-top:10px;min-height:44px;padding:0;border:0;background:none;color:var(--ink);font-size:15px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+</style>
+<footer class="foot"><p>Modèles simplifiés à but pédagogique, valeurs d'exemple. Four : K&nbsp;=&nbsp;3&nbsp;°C/%, τ&nbsp;=&nbsp;30&nbsp;s, θ&nbsp;=&nbsp;4&nbsp;s, ambiante 20&nbsp;°C. Moteur : deux inerties (1,2&nbsp;s et 0,3&nbsp;s). Cuve : intégrateur avec vanne lente. Régulateur PID en forme standard, calculé toutes les 100&nbsp;ms, identique au bloc SCL du chapitre 9. Ta progression et tes réglages restent dans ce navigateur.</p><p class="app-only" hidden><button type="button" class="lnk" id="verBtn2">Version <span id="verTxt2"></span> · notes de version et mises à jour</button></p></footer>
+
+<style>
+.upd{position:fixed;z-index:60;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));max-width:440px;margin-inline:auto;background:#121417;color:#eceef0;border-radius:18px;padding:16px;box-shadow:0 8px 28px #0005;animation:upin .35s ease}
+@keyframes upin{from{transform:translateY(24px);opacity:0}}
+.upd-h{display:flex;gap:12px;align-items:center}
+.upd-h img,.ab-h img{border-radius:11px;flex:none}
+.upd-h b{display:block;font-size:17px}
+.upd-h span{color:#a4a8af;font-size:14px}
+.upd ul{margin:10px 0 14px;padding-left:1.2em;font-size:15px;line-height:1.4;display:grid;gap:4px}
+.upd-b{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.upd-b button{min-height:44px;padding:0 18px;border-radius:22px;border:1px solid #3a3e44;background:transparent;color:#eceef0;font-weight:600;font-size:15px;cursor:pointer}
+.upd-go{background:#e84700!important;border-color:#e84700!important;color:#fff!important}
+.upd-go:disabled{opacity:.6}
+.about{border:1px solid var(--rule);border-radius:18px;background:var(--panel);color:var(--ink);padding:18px;width:min(520px,calc(100vw - 32px));max-height:calc(100svh - 48px);overflow:auto}
+.about::backdrop{background:#0009}
+.ab-h{display:flex;gap:12px;align-items:center}
+.ab-h h3{font-size:21px}
+.ab-h p{margin:2px 0 0;color:var(--mut);font-size:15px}
+.ab-x{margin-left:auto;flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--rule);background:var(--bg);font-size:24px;line-height:1;cursor:pointer}
+.ab-s{margin:14px 0 6px;font-weight:600}
+.about h4{font-size:16px;margin:18px 0 4px}
+.rel{border-top:1px solid var(--grid);padding:10px 0}
+.rel b{margin-right:8px}
+.rel small{color:var(--mut);font-size:14px}
+.rel ul{margin:4px 0 0;padding-left:1.2em;display:grid;gap:3px}
+</style>
+<div class="upd" id="upd" role="region" aria-live="polite" aria-label="Mise à jour" hidden>
+  <div class="upd-h"><img data-src="icons/icon-192.png" alt="" width="44" height="44"><div><b>Mise à jour disponible</b><span id="updV">Nouvelle version</span></div></div>
+  <ul id="updN"></ul>
+  <div class="upd-b"><button type="button" id="updLater">Plus tard</button><button type="button" class="upd-go" id="updGo">Mettre à jour</button></div>
+</div>
+<dialog class="about" id="about" aria-labelledby="abT">
+  <div class="ab-h"><img data-src="icons/icon-192.png" alt="" width="56" height="56"><div><h3 id="abT">Le PID démystifié</h3><p id="abV">Version</p></div><button type="button" class="ab-x" id="abClose" aria-label="Fermer">×</button></div>
+  <p class="ab-s" id="abS">Recherche automatique au lancement de l'application.</p>
+  <div class="btns"><button type="button" class="go" id="abCheck">Rechercher des mises à jour</button><button type="button" class="go upd-go" id="abGo" hidden>Mettre à jour</button></div>
+  <h4>Notes de version</h4>
+  <div id="abN"></div>
+</dialog>
+
+<script>
+{
+// ===== Moteur de simulation (partagé page + tests) =====
+const PROC = {
+  four:   {nom:'Four', spH:180, unit:'°C', pvLbl:'Température', K:3, t1:30, t2:0, th:4, integ:false, pv0:20, sp0:20, sp1:200, tsp:5, dist:20, tdist:150, H:300, Ts:0.1, ymin:0, ymax:340, noise:0.5, tsmin:0.1, tsmax:10, tsstep:0.1, lamb:true, dec:1, kmax:8, kstep:0.05, timin:2, timax:120, tdmax:15, umax:100},
+  moteur: {nom:'Moteur', spH:800, unit:'tr/min', pvLbl:'Vitesse', K:15, t1:1.2, t2:0.3, th:0.04, integ:false, pv0:0, sp0:0, sp1:1000, tsp:0.5, dist:20, tdist:6, H:12, Ts:0.01, ymin:0, ymax:1700, noise:4, tsmin:0.01, tsmax:0.5, tsstep:0.01, dec:0, kmax:1, kstep:0.005, timin:0.05, timax:6, tdmax:0.6, umax:100},
+  cuve:   {nom:'Cuve', spH:40, unit:'%', pvLbl:'Niveau', K:0.01, t1:0, t2:3, th:2, integ:true, pv0:20, sp0:20, sp1:60, tsp:5, dist:30, tdist:200, H:400, Ts:0.1, ymin:0, ymax:100, noise:0.2, tsmin:0.1, tsmax:20, tsstep:0.1, dec:1, kmax:20, kstep:0.1, timin:5, timax:300, tdmax:20, umax:100}
+};
+function rng(seed){let s=seed%2147483647;if(s<=0)s+=2147483646;return()=>{s=s*16807%2147483647;return(s-1)/2147483646}}
+function simulate(p){
+  const pr=PROC[p.proc||'four'], N=6000, dt=pr.H/N;
+  const nTs=Math.max(1,Math.round((p.Ts||pr.Ts)/dt)), Tc=nTs*dt;
+  const nTh=Math.max(0,Math.round(pr.th/dt)), buf=new Float64Array(nTh+1);
+  const r=rng(12345); const gauss=()=>{let a=0;for(let i=0;i<6;i++)a+=r();return (a-3)*Math.SQRT2};
+  const Kp=p.Kp||0, Ti=p.iOn?p.Ti:Infinity, Td=p.dOn?p.Td:0, Nf=p.N||Infinity;
+  const Tf=Td>0&&isFinite(Nf)?Td/Nf:0;
+  const lo=0, hi=pr.umax, sat=!!p.sat;
+  const hot=p.start==='chaud', spA=hot?pr.spH:pr.sp0, u0=hot&&!pr.integ?(pr.spH-pr.pv0)/pr.K:0;
+  let spc=spA,x1=hot?pr.spH-pr.pv0:0,x2=u0,I=u0,D=0,P=0,u=u0,uu=u0,e=0,meas=pr.pv0+x1,xprev=null,area=0,slope=0,frozen=false,anyFrozen=false,div=false,bi=0;
+  buf.fill(u0);
+  const cyc=[];const out={cyc,t:[],spc:[],sp:[],pv:[],pvT:[],u:[],uu:[],P:[],I:[],D:[],e:[],A:[],sl:[],fz:[],dt:dt*10,Tc,pr};
+  for(let k=0;k<=N;k++){
+    const t=k*dt, sp=t>=pr.tsp?(p.sp1??pr.sp1):spA;
+    const dist=p.door&&t>=pr.tdist?pr.dist:0;
+    const pvT=pr.pv0+x1;
+    if(k%nTs===0){
+      meas=pvT+(p.noise?pr.noise*gauss():0);
+      e=sp-meas;spc=sp;
+      if(p.manual!=null){u=uu=t>=pr.tsp?p.manual:u0;P=D=0;I=u}
+      else{
+        P=Kp*e;
+        const xd=p.dOnPV?-meas:e;
+        if(Td>0){
+          if(xprev===null)xprev=xd;
+          D=(Tf*D+Kp*Td*(xd-xprev))/(Tf+Tc);
+          slope=D/(Kp*Td||1);
+        }else{D=0;slope=xprev===null?0:(xd-xprev)/Tc}
+        xprev=xd;
+        let In=I;
+        if(isFinite(Ti)&&Ti>0){In=I+Kp/Ti*e*Tc}
+        uu=P+In+D;frozen=false;
+        if(sat&&p.aw&&((uu>hi&&e>0)||(uu<lo&&e<0))&&isFinite(Ti)){In=I;uu=P+I+D;frozen=true;anyFrozen=true}
+        I=In;area+=e*Tc;
+        u=sat?Math.min(hi,Math.max(lo,uu)):uu;
+      }
+      if(p.full)cyc.push([t,sp,meas,e,P,I,D,uu,u,frozen?1:0]);
+    }
+    if(k%10===0){
+      out.t.push(t);out.spc.push(spc);out.sp.push(sp);out.pv.push(meas);out.pvT.push(pvT);out.u.push(u);out.uu.push(uu);
+      out.P.push(P);out.I.push(I);out.D.push(D);out.e.push(e);out.A.push(area);out.sl.push(slope);out.fz.push(frozen?1:0);
+    }
+    // procédé
+    let v;
+    if(nTh>0){v=buf[bi];buf[bi]=u;bi=(bi+1)%nTh}else v=u;
+    if(pr.t2>0)x2+=dt/pr.t2*(v-x2);else x2=v;
+    if(!div){
+      if(pr.integ)x1+=dt*pr.K*(x2-dist);else x1+=dt/pr.t1*(pr.K*(x2-dist)-x1);
+      if(!isFinite(x1)||Math.abs(x1)>1e6){div=true}
+    }
+  }
+  out.div=div;out.anyFrozen=anyFrozen;out.y0=pr.pv0+(hot?pr.spH-pr.pv0:0);out.spA=spA;out.u0=u0;
+  return out;
+}
+function metrics(R,p){
+  const pr=R.pr, t=R.t, y=R.pvT, n=t.length;
+  const t0=pr.tsp, t1=p.door?pr.tdist:pr.H;
+  const idx=tt=>Math.min(n-1,Math.max(0,Math.round(tt/R.dt)));
+  const i0=idx(t0), i1=idx(t1)-1;
+  const sp=p.sp1??pr.sp1, amp=sp-R.spA;
+  const tail=Math.max(3,Math.round((t1-t0)*0.04/R.dt));
+  let s=0;for(let i=i1-tail;i<=i1;i++)s+=y[i];const yinf=s/(tail+1);
+  let ymax=-1e9;for(let i=i0;i<=i1;i++)ymax=Math.max(ymax,y[i]);
+  const ch=yinf-R.y0;
+  const ov=Math.abs(ch)>1e-9?Math.max(0,(ymax-yinf)/ch*100):0;
+  const band=0.05*Math.abs(ch);let last=-1;
+  for(let i=i0;i<=i1;i++)if(Math.abs(y[i]-yinf)>band)last=i;
+  const tr=last<0?0:(last>=i1-tail-2?null:t[last]-t0);
+  // oscillation : comparer amplitude crête-crête sur deux tranches
+  const L=t1-t0, a1=idx(t0+0.4*L), a2=idx(t0+0.7*L);
+  const pp=(i,j)=>{let mn=1e9,mx=-1e9;for(let k=i;k<=j;k++){mn=Math.min(mn,y[k]);mx=Math.max(mx,y[k])}return mx-mn};
+  const ppA=pp(a1,a2), ppB=pp(a2,i1);
+  let osc='amortie';
+  if(R.div)osc='instable';
+  else if(ppB>0.03*Math.abs(amp)){const rt=ppB/(ppA||1e-9);osc=rt>1.15?'instable':rt>0.85?'entretenue':'amortie'}
+  // période : passages ascendants par yinf sur la 2e moitié
+  let cr=[];const m0=idx(t0+0.3*L);
+  let mean=0;for(let i=m0;i<=i1;i++)mean+=y[i];mean/=(i1-m0+1);
+  for(let i=m0+1;i<=i1;i++)if(y[i-1]<mean&&y[i]>=mean)cr.push(t[i-1]+(mean-y[i-1])/(y[i]-y[i-1])*R.dt);
+  const per=cr.length>=3?(cr[cr.length-1]-cr[0])/(cr.length-1):null;
+  // perturbation
+  let dmax=null,dend=null;
+  if(p.door){const j0=idx(pr.tdist),j1=n-1;dmax=0;for(let i=j0;i<=j1;i++)dmax=Math.max(dmax,sp-y[i]);let ss=0;const tl=Math.round(0.04*(pr.H-pr.tdist)/R.dt);for(let i=j1-tl;i<=j1;i++)ss+=y[i];dend=sp-ss/(tl+1)}
+  // agitation de la commande : écart-type de u sur la fin de la fenêtre
+  const g0=idx(t1-0.25*L);let mu=0,c=0;for(let i=g0;i<=i1;i++){mu+=R.u[i];c++}mu/=c;let v=0;for(let i=g0;i<=i1;i++)v+=(R.u[i]-mu)**2;const ustd=Math.sqrt(v/c);
+  let umx=-1e9;for(let i=0;i<n;i++)umx=Math.max(umx,R.u[i]);
+  let Imx=-1e9;for(let i=0;i<n;i++)Imx=Math.max(Imx,R.I[i]);
+  let iae=0;for(let i=i0;i<n;i++)iae+=Math.abs(sp-y[i])*R.dt;
+  return {yinf,err:sp-yinf,ov,tr,osc,per,dmax,dend,ustd,umx,Imx,iae,ymax};
+}
+
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const f=(x,d=1)=>{if(x==null||!isFinite(x))return'—';if(Math.abs(x)<0.5*10**-d)x=0;return x.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d}).replace(/[-−]/,'−')};
+const dec=s=>s>=1?0:s>=0.1?1:s>=0.01?2:3;
+const eq=(a,b)=>Math.abs(a-b)<1e-6;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+for(const k in PROC){PROC[k].id=k;Object.assign(PROC[k],{four:{tistep:0.5,tdstep:0.1},moteur:{tistep:0.05,tdstep:0.005},cuve:{tistep:5,tdstep:0.5}}[k])}
+const BASE={proc:'four',start:'froid',manual:null,Kp:1,iOn:false,Ti:30,dOn:false,Td:2,N:5,dOnPV:true,noise:false,sat:false,aw:false,door:false,Ts:null};
+const PDEF={four:{Kp:1.25,Ti:30,Td:2,iOn:true,dOn:false,Ts:null},moteur:{Kp:0.2,Ti:1.2,Td:0.1,iOn:true,dOn:false,Ts:null},cuve:{Kp:6,Ti:80,Td:2,iOn:true,dOn:false,Ts:null}};
+const DOOR={four:['Porte entrouverte à t = 150 s','perte équivalente à 20 % de puissance','porte'],moteur:['Charge appliquée à t = 6 s','couple résistant, 20 % de la commande','charge'],cuve:['Soutirage à t = 200 s','une pompe tire l’équivalent de 30 % du débit','soutirage']};
+const CH=[
+ {id:'four-a-la-main',ctl:['manual','door'],init:{manual:40},tc:39,ov:['ident'],mets:['tinf','gap'],
+  defi:{t:'Trouve la puissance qui stabilise le four à 200 °C, à 2 °C près.',w:'Coche maintenant la porte : sans personne pour corriger, le four retombe à 140 °C.',c:(m,p)=>[['Fonctionnement en manuel',p.manual!=null],['Température finale entre 198 et 202 °C',Math.abs(m.yinf-200)<=2]]}},
+ {id:'action-p',ctl:['Kp','door'],init:{Kp:1},tc:40,ov:['e'],mets:['err','ov','osc'],
+  defi:{t:'Trouve le compromis : erreur statique sous 30 °C et dépassement sous 25 %.',w:'Essaie d’obtenir moins de 10 °C d’erreur : le four se met à osciller. Il manque une action…',c:(m,p)=>[['Erreur statique < 30 °C',Math.abs(m.err)<30],['Dépassement < 25 %',m.ov<25],['Oscillations amorties',m.osc==='amortie']]}},
+ {id:'action-i',ctl:['Kp','Ti','door'],init:{Kp:1.5,iOn:false,Ti:60},tc:60,ov:['e','area'],mets:['err','ov','tr','dend'],
+  defi:{t:'Règle un PI : erreur nulle, peu de dépassement, réponse rapide.',w:'L’intégrale a trouvé seule la bonne puissance. Coche la porte : elle rattrape aussi la perturbation.',c:(m,p)=>[['Action I active',p.iOn],['Erreur statique < 1 °C',Math.abs(m.err)<1],['Dépassement < 10 %',m.ov<10],['Temps de réponse à 5 % < 30 s',m.tr!=null&&m.tr<30]]}},
+ {id:'action-d',ctl:['Kp','Ti','Td','door'],init:{Kp:2,iOn:true,Ti:20,dOn:false,Td:2,N:5,dOnPV:true},tc:20,ov:['e','tan'],mets:['ov','tr','osc'],
+  defi:{t:'Sans toucher Kp = 2 ni Ti = 20 s, ramène le dépassement sous 15 % grâce à l’action D.',w:'D freine pendant la montée. Trop de D, et la boucle s’agite.',c:(m,p)=>[['Kp = 2 et Ti = 20 s conservés',eq(p.Kp,2)&&p.iOn&&eq(p.Ti,20)],['Action D active',p.dOn],['Dépassement < 15 %',m.ov<15],['Oscillations amorties',m.osc==='amortie']]}},
+ {id:'pieges-d',ctl:['Kp','Ti','Td','N','dOnPV','noise'],init:{Kp:2,iOn:true,Ti:20,dOn:true,Td:2,N:0,dOnPV:true,noise:true},tc:100,ov:['tan'],mets:['ov','ustd','dpk'],
+  defi:{t:'Bruit activé, garde l’action D (Td ≥ 1,5 s) tout en calmant la commande.',w:'Filtre et dérivée sur la mesure : la configuration habituelle sur site.',c:(m,p)=>[['Bruit de mesure activé',p.noise],['Action D active, Td ≥ 1,5 s',p.dOn&&p.Td>=1.5-1e-9],['Agitation de u < 6 %',m.ustd<6],['Dépassement < 15 %',m.ov<15]]}},
+ {id:'saturation',ctl:['Kp','Ti','Td','sat','aw','door'],init:{Kp:2,iOn:true,Ti:20,dOn:true,Td:2,N:5,dOnPV:true,sat:false,aw:false},tc:45,ov:['area'],mets:['ov','tr','imx'],
+  defi:{t:'Limites réelles activées, sans toucher Kp = 2, Ti = 20 s, Td = 2 s : supprime le dépassement.',w:'Sans anti-windup, la même boucle dépasse de 37 %. Vérifie toujours qu’il est actif.',c:(m,p)=>[['Limites 0–100 % activées',p.sat],['Kp, Ti, Td inchangés',eq(p.Kp,2)&&p.iOn&&eq(p.Ti,20)&&p.dOn&&eq(p.Td,2)],['Dépassement < 2 %',m.ov<2],['Temps de réponse < 40 s',m.tr!=null&&m.tr<40]]}},
+ {id:'methodes',ctl:['Kp','Ti','Td','sat','aw','door'],init:{start:'chaud',sat:true,aw:true,Kp:1,iOn:false,dOn:false,Ti:30,Td:2,N:5},tc:60,ov:[],mets:['ov','tr','osc','per'],
+  defi:{t:'Échelon 180 → 200 °C : réponse sans dépassement et en moins de 30 s.',w:'Tu sais faire un premier réglage propre, puis l’affiner.',c:(m,p)=>[['Départ en régime établi',p.start==='chaud'],['Dépassement < 1 %',m.ov<1],['Temps de réponse à 5 % < 30 s',m.tr!=null&&m.tr<30],['Erreur statique < 0,5 °C',Math.abs(m.err)<0.5]]}},
+ {id:'bac-a-sable',ctl:['proc','start','Kp','Ti','Td','N','dOnPV','noise','sat','aw','door','Ts'],init:{proc:'moteur',start:'chaud',sat:true,aw:true,door:true,Kp:0.2,iOn:true,Ti:1.2,dOn:false,Td:0.1,N:5},tc:3,ov:['e'],mets:['ov','tr','err','osc','dmax','dend'],
+  defi:{t:'Moteur en régime (800 → 1 000 tr/min), limites réelles et charge : réponse en moins de 1 s, sans dépasser, charge rattrapée.',w:'Sur un procédé à deux inerties, D permet d’aller deux fois plus vite qu’un PI.',c:(m,p)=>[['Moteur, départ en régime, limites et charge',p.proc==='moteur'&&p.start==='chaud'&&p.sat&&p.door],['Temps de réponse à 5 % < 1 s',m.tr!=null&&m.tr<1],['Dépassement < 5 %',m.ov<5],['Écart final après la charge < 2 tr/min',m.dend!=null&&Math.abs(m.dend)<2]]}},
+ {id:'pid-en-scl',ctl:['start','Kp','Ti','Td','N','door','Ts'],init:{start:'chaud',sat:true,aw:true,dOnPV:true,Kp:2,iOn:true,Ti:20,dOn:true,Td:2,N:5,Ts:null},tc:4.8,ov:['e'],mets:['ov','tr','osc'],
+  defi:{t:'Ton OB30 tourne à Ts = 2 s (automate chargé). Départ en régime, échelon 180 → 200 °C : dépassement < 5 % et réponse en moins de 20 s.',w:'Un automate plus lent laisse moins de marge : on baisse Kp et on rallonge Ti.',c:(m,p)=>[['Départ en régime, Ts = 2 s',p.start==='chaud'&&eq(p.Ts??0.1,2)],['Dépassement < 5 %',m.ov<5],['Temps de réponse à 5 % < 20 s',m.tr!=null&&m.tr<20],['Erreur statique < 0,5 °C',Math.abs(m.err)<0.5]]}}
+];
+const CT={
+ manual:{k:'range',lbl:'Puissance de chauffe',sym:'u',min:()=>0,max:()=>100,st:()=>1,un:()=>'%',c:'--pv'},
+ Kp:{k:'range',lbl:'Gain proportionnel',sym:'Kp',min:()=>0,max:pr=>pr.kmax,st:pr=>pr.kstep,un:pr=>'%/'+pr.unit,c:'--p'},
+ Ti:{k:'range',lbl:'Temps d’intégrale',sym:'Ti',tg:'iOn',tgl:'Action I',min:pr=>pr.timin,max:pr=>pr.timax,st:pr=>pr.tistep,un:()=>'s',c:'--i'},
+ Td:{k:'range',lbl:'Temps de dérivée',sym:'Td',tg:'dOn',tgl:'Action D',min:pr=>pr.tdstep,max:pr=>pr.tdmax,st:pr=>pr.tdstep,un:()=>'s',c:'--d'},
+ Ts:{k:'range',lbl:'Période d’échantillonnage',sym:'Ts',min:pr=>pr.tsmin,max:pr=>pr.tsmax,st:pr=>pr.tsstep,un:()=>'s',c:'--ink'},
+ N:{k:'seg',lbl:'Filtre de D (N)',o:[[0,'aucun'],[20,'20'],[10,'10'],[5,'5'],[3,'3']]},
+ dOnPV:{k:'seg',lbl:'D calculée sur',o:[[false,'l’écart e'],[true,'la mesure PV']]},
+ start:{k:'seg',lbl:'Départ',o:[['froid','à l’arrêt'],['chaud','en régime']]},
+ proc:{k:'seg',lbl:'Procédé',o:[['four','Four'],['moteur','Moteur'],['cuve','Cuve']]},
+ noise:{k:'sw',lbl:()=>'Bruit de mesure',sub:pr=>'σ = '+f(pr.noise,pr.noise<1?1:0)+' '+pr.unit+' sur le capteur'},
+ sat:{k:'sw',lbl:()=>'Limites réelles de la commande',sub:()=>'u bornée entre 0 et 100 %'},
+ aw:{k:'sw',lbl:()=>'Anti-emballement de I',sub:()=>'anti-windup par blocage'},
+ door:{k:'sw',lbl:pr=>DOOR[pr.id][0],sub:pr=>DOOR[pr.id][1]}
+};
+const KEY='pid-demystifie-1';
+const st={stars:{},by:{},tc:{}};
+try{const o=JSON.parse(localStorage.getItem(KEY)||'{}');Object.assign(st.stars,o.stars||{});Object.assign(st.by,o.by||{});Object.assign(st.tc,o.tc||{})}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+let ci=0,cur=null,R=null,M=null,base=null,ghost=null,live=false,tc=0,anim=null,first=true;
+const G={};
+const pr=()=>PROC[cur.proc];
+const tdec=()=>R&&R.pr.H<20?2:1;
+const Hd=()=>cur.door?R.pr.H:R.pr.tdist;
+const nd=()=>Math.min(R.t.length-1,Math.round(Hd()/R.dt));
+const ix=()=>clamp(Math.round(tc/R.dt),0,nd());
+const fp=(x,d)=>x<0?'('+f(x,d)+')':f(x,d);
+const begin=()=>{if(!live){ghost=base;live=true}};
+const commit=()=>{live=false;base=R;st.by[ci]={...cur};st.tc[ci]=tc;save()};
+const amp=()=>((cur.sp1??R.pr.sp1)-R.spA);
+
+/* ---------- réglages ---------- */
+function ctlHTML(){
+ const P=pr();
+ return CH[ci].ctl.map(k=>{const c=CT[k];
+  if(c.k==='range'){
+   const head=c.tg?`<label class="sw" style="--c:var(${c.c})"><input type="checkbox" id="c-${c.tg}" data-sw="${c.tg}"><span></span>${c.tgl}</label>`:`<label class="lb" for="c-${k}">${c.lbl}</label>`;
+   return `<div class="ctl" id="w-${k}" style="--c:var(${c.c})"><div class="cl">${head}<output class="num" id="o-${k}" for="c-${k}"></output></div><div class="cr"><button type="button" class="stp" data-k="${k}" data-d="-1" aria-label="Diminuer ${c.sym}">−</button><input type="range" id="c-${k}" data-k="${k}" min="${c.min(P)}" max="${c.max(P)}" step="${c.st(P)}" aria-label="${c.lbl} ${c.sym}"><button type="button" class="stp" data-k="${k}" data-d="1" aria-label="Augmenter ${c.sym}">+</button></div>${c.tg?`<div class="sub">${c.lbl}</div>`:''}</div>`}
+  if(c.k==='seg')return `<div class="ctl"><div class="cl"><span class="lb">${c.lbl}</span></div><div class="seg" role="group" aria-label="${c.lbl}">${c.o.map((o,j)=>`<button type="button" data-seg="${k}" data-j="${j}">${o[1]}</button>`).join('')}</div></div>`;
+  return `<div class="ctl"><label class="sw" style="--c:var(--ink)"><input type="checkbox" id="c-${k}" data-sw="${k}"><span></span><em>${c.lbl(P)}<small>${c.sub(P)}</small></em></label></div>`;
+ }).join('');
+}
+function renderCtrls(){$('#ctrls').innerHTML='<h3>Réglages</h3>'+ctlHTML();sync()}
+function setPct(el){const a=+el.min,b=+el.max;el.style.setProperty('--pct',(b>a?(clamp(+el.value,a,b)-a)/(b-a)*100:0)+'%')}
+function sync(){
+ const P=pr();
+ for(const k of CH[ci].ctl){const c=CT[k];
+  if(c.k==='range'){const el=$('#c-'+k),v=k==='Ts'?(cur.Ts??P.Ts):cur[k];el.value=v;setPct(el);$('#o-'+k).textContent=c.sym+' = '+f(v,dec(c.st(P)))+' '+c.un(P);
+   if(c.tg){$('#c-'+c.tg).checked=!!cur[c.tg];$('#w-'+k).classList.toggle('off',!cur[c.tg])}}
+  else if(c.k==='seg')$$(`[data-seg="${k}"]`).forEach(b=>b.setAttribute('aria-pressed',String(c.o[+b.dataset.j][0]===cur[k])));
+  else $('#c-'+k).checked=!!cur[k];
+ }
+}
+function setProc(v){Object.assign(cur,PDEF[v],{proc:v});ghost=null;base=null;live=false;tc=PROC[v].H*0.25;renderCtrls();run();commit()}
+const C=$('#ctrls');
+C.addEventListener('input',e=>{const el=e.target;if(el.type!=='range')return;const k=el.dataset.k;begin();cur[k]=+el.value;setPct(el);sync();run()});
+C.addEventListener('change',e=>{const el=e.target;if(el.type==='range'){commit();return}if(el.dataset.sw){begin();cur[el.dataset.sw]=el.checked;sync();run();commit()}});
+C.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.d){const k=b.dataset.k,c=CT[k],P=pr(),s=c.st(P);let v=(k==='Ts'?(cur.Ts??P.Ts):cur[k])+(+b.dataset.d)*s;v=+clamp(Math.round(v/s)*s,c.min(P),c.max(P)).toFixed(6);begin();cur[k]=v;if(c.tg&&!cur[c.tg])cur[c.tg]=true;sync();run();commit()}
+ else if(b.dataset.seg){const k=b.dataset.seg,v=CT[k].o[+b.dataset.j][0];if(k==='proc'){if(v!==cur.proc)setProc(v)}else{begin();cur[k]=v;sync();run();commit()}}});
+
+/* ---------- pas à pas ---------- */
+document.addEventListener('click',e=>{const b=e.target.closest('.go[data-set]');if(!b)return;const s=JSON.parse(b.dataset.set),t=s.t;delete s.t;
+ if(s.proc&&s.proc!==cur.proc){Object.assign(cur,PDEF[s.proc],{proc:s.proc});ghost=null;base=null;live=false;renderCtrls()}else begin();
+ Object.assign(cur,s);if(t!=null)tc=t;sync();run();commit();b.closest('li').classList.add('seen')});
+
+/* ---------- simulation ---------- */
+function run(){
+ R=simulate(ci===8?{...cur,full:true}:cur);M=metrics(R,cur);
+ let pk=0;for(const d of R.D)if(Math.abs(d)>Math.abs(pk))pk=d;M.dpk=pk;
+ tc=clamp(tc,0,Hd());const tr=$('#tcur');tr.max=Hd();tr.step=Hd()/600;
+ legends();drawPV();drawU();curUpd();mets();defi();if(ci===6)zMeas();if(ci===8)obCall();
+}
+function yr(){const P=R.pr;if(cur.start==='chaud'){const d=P.sp1-P.spH;return[P.spH-d,P.sp1+2*d]}return[P.ymin,P.ymax]}
+function ticks(a,b,n){const raw=(b-a)/n,p=10**Math.floor(Math.log10(raw)),m=raw/p,s=(m<1.5?1:m<3?2:m<7?5:10)*p,o=[];for(let v=Math.ceil(a/s-1e-9)*s;v<=b+1e-9;v+=s)o.push(+v.toFixed(9));return o}
+const tk=v=>Math.abs(v)>=1000?f(v,0):f(v,Math.abs(v%1)>1e-9?1:0);
+function pathOf(arr,X,cy){let d='';const n=nd();for(let i=0;i<=n;i++)d+=(i?'L':'M')+X(R.t[i]).toFixed(1)+' '+cy(arr[i]).toFixed(1);return d}
+function legends(){
+ const o=CH[ci].ov,man=cur.manual!=null,P=R.pr;
+ let a=`<span><i class="dash" style="--c:var(--ink)"></i>${man?'Objectif 200 °C':'Consigne SP'}</span><span><i style="--c:var(--pv)"></i>Mesure PV</span>`;
+ if(ghost&&ghost.pr===R.pr)a+=`<span><i style="--c:var(--mut);opacity:.5"></i>Essai précédent</span>`;
+ if(o.includes('area')&&!man)a+=`<span><i class="blk" style="--c:var(--i)"></i>Surface ∫e dt</span>`;
+ if(o.includes('tan')&&cur.dOn)a+=`<span><i class="dash" style="--c:var(--d)"></i>Tangente</span>`;
+ $('#lgPV').innerHTML=a+`<span class="un">${P.unit}</span>`;
+ let b=`<span><i style="--c:var(--ink)"></i>Commande u</span>`;
+ if(!man){b+=`<span><i style="--c:var(--p)"></i>P</span>`;if(cur.iOn||R.u0)b+=`<span><i style="--c:var(--i)"></i>${cur.iOn?'I':'I (talon)'}</span>`;if(cur.dOn)b+=`<span><i style="--c:var(--d)"></i>D</span>`;if(cur.sat)b+=`<span><i class="dash" style="--c:var(--ink)"></i>u calculée</span>`}
+ $('#lgU').innerHTML=b+'<span class="un">%</span>';
+}
+function drawPV(){
+ const s=$('#gPV'),W=s.clientWidth,Hh=s.clientHeight;if(!W||!Hh)return;
+ const P=R.pr,[y0,y1]=yr(),ml=W<520?38:48,mr=12,mt=10,mb=8,man=cur.manual!=null,HD=Hd();
+ const X=t=>ml+t/HD*(W-ml-mr),Y=v=>mt+(1-(v-y0)/(y1-y0))*(Hh-mt-mb),cy=v=>clamp(Y(v),-30,Hh+30);
+ Object.assign(G,{W,Hh,ml,mr,mt,mb,X,Y,cy});
+ let h=`<defs><clipPath id="cpv"><rect x="${ml}" y="${mt}" width="${W-ml-mr}" height="${Hh-mt-mb}"/></clipPath><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="hl"/></pattern></defs>`;
+ for(const v of ticks(y0,y1,Hh<220?4:6))h+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${ml-6}" y="${Y(v)+4}" class="yl">${tk(v)}</text>`;
+ for(const t of ticks(0,HD,W<520?5:8))h+=`<line x1="${X(t)}" x2="${X(t)}" y1="${mt}" y2="${Hh-mb}" class="gl"/>`;
+ h+='<g clip-path="url(#cpv)">';
+ if(cur.door){const x=X(P.tdist);h+=`<line x1="${x}" x2="${x}" y1="${mt}" y2="${Hh-mb}" class="dm"/><text x="${x+5}" y="${mt+14}">${DOOR[P.id][2]}</text>`}
+ if(ghost&&ghost.pr===R.pr)h+=`<path d="${pathOf(ghost.pv,X,cy)}" class="ghl"/>`;
+ if(man)h+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(200)}" y2="${Y(200)}" class="spl"/>`;else h+=`<path d="${pathOf(R.sp,X,cy)}" class="spl"/>`;
+ if(CH[ci].ov.includes('ident')&&man){
+  const u=cur.manual,t0=P.tsp,xs=X(t0+P.th),x6=X(t0+P.th+P.t1),yi=Y(P.pv0+P.K*u),y6=Y(P.pv0+0.632*P.K*u),yb=Y(P.pv0);
+  h+=`<line x1="${xs}" x2="${W-mr}" y1="${yi}" y2="${yi}" class="idl"/><text x="${W-mr-4}" y="${yi-7}" class="it" text-anchor="end">T∞ = ${f(P.pv0+P.K*u,0)} °C</text>`;
+  if(u>0){h+=`<line x1="${xs}" x2="${x6}" y1="${y6}" y2="${y6}" class="idl"/><line x1="${x6}" x2="${x6}" y1="${y6}" y2="${yb}" class="idl"/><line x1="${xs}" x2="${xs}" y1="${yb-14}" y2="${yb}" class="idl"/>`;
+   const lx=yb-y6>=46?x6+8:xs+4,ly=yb-y6>=46?y6+18:Y(200)-28;h+=`<text x="${lx}" y="${ly}" class="it">63 % en τ = 30 s</text><text x="${lx}" y="${ly+18}" class="it">retard θ = 4 s</text>`}
+ }
+ h+=`<path d="${pathOf(R.pv,X,cy)}" class="pvl"/></g><g id="pvc"></g>`;
+ s.innerHTML=h;
+}
+function areaPaths(ic){
+ const {X,cy}=G;let pos='',neg='',run=[],sg=0;
+ const flush=()=>{if(run.length>1&&sg){let d='M'+run.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L');for(let j=run.length-1;j>=0;j--)d+='L'+run[j][0].toFixed(1)+' '+run[j][2].toFixed(1);d+='Z';if(sg>0)pos+=d;else neg+=d}run=[]};
+ for(let i=0;i<=ic;i++){const e=R.spc[i]-R.pv[i],s=Math.abs(e)<1e-9?0:e>0?1:-1;const pt=[X(R.t[i]),cy(R.pv[i]),cy(R.spc[i])];
+  if(i===0)sg=s;else if(s!==sg){const e0=R.spc[i-1]-R.pv[i-1],a=e0===e?0:e0/(e0-e),t=R.t[i-1]+a*(R.t[i]-R.t[i-1]),v=R.pv[i-1]+a*(R.pv[i]-R.pv[i-1]),c=[X(t),cy(v),cy(v)];run.push(c);flush();run.push(c);sg=s}
+  run.push(pt)}
+ flush();return[pos,neg];
+}
+function drawPVc(){
+ const g=$('#pvc');if(!g||!G.X)return;const {X,cy,mt,Hh,mb,W}=G,i=ix(),t=R.t[i],x=X(t),o=CH[ci].ov,man=cur.manual!=null;let h='';
+ if(o.includes('area')&&!man){const [p,n]=areaPaths(i);h+=`<path d="${p}" class="ap"/><path d="${n}" fill="url(#hatch)"/>`}
+ h+=`<line x1="${x}" x2="${x}" y1="${mt}" y2="${Hh-mb}" class="cu"/>`;
+ if(o.includes('tan')&&cur.dOn&&!man){const sl=R.sl[i],pv=R.pv[i],w=Hd()*0.09,ta=Math.max(0,t-w*0.5),tb=Math.min(Hd(),t+w*1.5),pd=pv-cur.Td*sl;
+  h+=`<line x1="${X(ta)}" y1="${cy(pv+(ta-t)*-sl)}" x2="${X(tb)}" y2="${cy(pv+(tb-t)*-sl)}" class="tl"/><circle cx="${X(Math.min(Hd(),t+cur.Td))}" cy="${cy(pd)}" r="4" class="tc"/>`}
+ if(o.includes('e')&&!man&&Math.abs(R.e[i])>1e-6){const y1=cy(R.spc[i]),y2=cy(R.pv[i]),rt=x<W-110,ty=Math.abs(y2-y1)<26?Math.min(y1,y2)-10:(y1+y2)/2+4;h+=`<line x1="${x}" x2="${x}" y1="${y1}" y2="${y2}" class="el"/><text x="${rt?x+8:x-8}" y="${ty}" class="et" text-anchor="${rt?'start':'end'}">e = ${f(R.e[i],R.pr.dec)}</text>`}
+ h+=`<circle cx="${x}" cy="${cy(R.pv[i])}" r="4.5" class="pd"/>`;
+ g.innerHTML=h;
+}
+function drawU(){
+ const s=$('#gU'),W=s.clientWidth,Hh=s.clientHeight;if(!W||!Hh)return;
+ const P=R.pr,ml=W<520?38:48,mr=12,mt=8,mb=24,man=cur.manual!=null,ser=[],HD=Hd(),n=nd();
+ if(!man){ser.push(['--p',R.P]);if(cur.iOn||R.u0)ser.push(['--i',R.I]);if(cur.dOn)ser.push(['--d',R.D,'d']);if(cur.sat)ser.push(['--ink',R.uu,'dash'])}
+ ser.push(['--ink',R.u,'bold']);
+ let lo=0,hi=100;for(const q of ser)for(let j=0;j<=n;j++){const v=q[1][j],w=q[2]==='d'?clamp(v,-150,250):v;if(w<lo)lo=w;if(w>hi)hi=w}
+ lo=Math.max(lo,-1000);hi=Math.min(hi,1000);const pd=(hi-lo)*0.06;lo-=pd;hi+=pd;
+ const X=t=>ml+t/HD*(W-ml-mr),Y=v=>mt+(1-(v-lo)/(hi-lo))*(Hh-mt-mb),cy=v=>clamp(Y(v),-30,Hh+30);
+ Object.assign(G,{uX:X,uY:Y,ucy:cy,uH:Hh,umt:mt,umb:mb});
+ let h=`<defs><clipPath id="cpu"><rect x="${ml}" y="${mt}" width="${W-ml-mr}" height="${Hh-mt-mb}"/></clipPath></defs>`;
+ for(const v of ticks(lo,hi,Hh<120?2:Hh<160?3:4))h+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" class="${v===0?'zl':'gl'}"/><text x="${ml-6}" y="${Y(v)+4}" class="yl">${tk(v)}</text>`;
+ const xt=ticks(0,HD,W<520?5:8);xt.forEach((t,j)=>{h+=`<text x="${X(t)}" y="${Hh-6}" class="xl"${j===xt.length-1&&X(t)>W-40?' style="text-anchor:end"':''}>${tk(t)}${j===xt.length-1?' s':''}</text>`});
+ h+='<g clip-path="url(#cpu)">';
+ if(cur.sat){h+=`<rect x="${ml}" y="${Y(hi)}" width="${W-ml-mr}" height="${Math.max(0,Y(100)-Y(hi))}" class="sz"/><rect x="${ml}" y="${Y(0)}" width="${W-ml-mr}" height="${Math.max(0,Y(lo)-Y(0))}" class="sz"/>`}
+ if(cur.door){const x=X(P.tdist);h+=`<line x1="${x}" x2="${x}" y1="${mt}" y2="${Hh-mb}" class="dm"/>`}
+ for(const q of ser)h+=`<path d="${pathOf(q[1],X,cy)}" class="sl" style="stroke:var(${q[0]});${q[2]==='bold'?'stroke-width:2.6':''}${q[2]==='dash'?';stroke-dasharray:5 4;opacity:.6':''}"/>`;
+ h+='</g>';
+ if(cur.dOn&&!man&&(M.dpk>hi||M.dpk<lo)&&R.D.indexOf(M.dpk)<=n){const j=R.D.indexOf(M.dpk),x=X(R.t[j]),up=M.dpk>0,rt=x<W-150;h+=`<text x="${rt?x+8:x-8}" y="${up?mt+14:Hh-mb-6}" text-anchor="${rt?'start':'end'}" style="fill:var(--d);font-weight:600">pic de D : ${f(M.dpk,0)} %</text>`}
+ h+='<g id="uc"></g>';s.innerHTML=h;
+}
+function drawUc(){const g=$('#uc');if(!g||!G.uX)return;const i=ix(),x=G.uX(R.t[i]);g.innerHTML=`<line x1="${x}" x2="${x}" y1="${G.umt}" y2="${G.uH-G.umb}" class="cu"/><circle cx="${x}" cy="${G.ucy(R.u[i])}" r="4" style="fill:var(--ink);stroke:var(--panel);stroke-width:2"/>`}
+
+/* ---------- curseur, afficheur, calcul ---------- */
+function curUpd(){
+ const i=ix(),P=R.pr,tr=$('#tcur');tr.value=tc;setPct(tr);$('#tlbl').textContent='t = '+f(R.t[i],tdec())+' s';
+ $('#fPVv').textContent=f(R.pv[i],P.dec)+' '+P.unit;$('#fSPv').textContent=(cur.manual!=null?'200':f(R.sp[i],P.dec))+' '+P.unit;$('#fUv').textContent=f(R.u[i],1)+' %';
+ picto(i);drawPVc();drawUc();$('#calc').innerHTML=calc(i);vals(i);if(ci===8)trace();
+}
+const ln=(k,c,s)=>`<div class="ln" style="--c:var(${c})"><span class="k">${k}</span><span>${s}</span></div>`;
+function calc(i){
+ const p=cur,P=R.pr,U=P.unit,dd=P.dec,t=R.t[i],kd=dec(P.kstep);
+ let h=`<h3>Le calcul de l'automate à <span class="num nw">t = ${f(t,tdec())} s</span></h3>`;
+ if(p.manual!=null){const T0=P.tsp+P.th,th=t>=T0?P.pv0+P.K*p.manual*(1-Math.exp(-(t-T0)/P.t1)):P.pv0;
+  h+=ln('u','--pv',`réglée à la main : <b>${f(p.manual,0)} %</b>, appliquée à t = 5 s`);
+  h+=ln('T','--ink',t>=T0?`= 20 + 3 × ${f(p.manual,0)} × (1 − e<sup>−(${f(t,1)} − 9)/30</sup>) = <b>${f(th,1)} °C</b>`:`retard pur : rien ne bouge encore, <b>T = 20,0 °C</b>`);
+  h+=`<p class="note">Simulation : ${f(R.pvT[i],1)} °C${p.door&&t>=P.tdist?' (la formule ne tient pas compte de la porte)':''}.</p>`;return h}
+ const e=R.e[i],spc=R.spc[i],pv=spc-e,parts=[f(R.P[i],1)];
+ h+=ln('e','--ink',`= SP − PV = ${f(spc,dd)} − ${f(pv,dd)} = <b>${f(e,dd+1)} ${U}</b>`);
+ h+=ln('P','--p',`= Kp × e = ${f(p.Kp,kd)} × ${fp(e,dd+1)} = <b>${f(R.P[i],1)} %</b>`);
+ if(p.iOn){let fz=false;for(let j=0;j<=i;j++)if(R.fz[j]){fz=true;break}
+  h+=ln('I','--i',fz?`= somme des incréments Kp·Ts/Ti·e, gelée pendant la saturation = <b>${f(R.I[i],1)} %</b>`:`= ${R.u0?f(R.u0,1)+' + ':''}Kp / Ti × ∫e dt = ${R.u0?f(R.u0,1)+' + ':''}${f(p.Kp,kd)} / ${f(p.Ti,dec(P.tistep))} × ${fp(R.A[i],Math.abs(R.A[i])>100?0:1)} ${U}·s = <b>${f(R.I[i],1)} %</b>`);parts.push(f(R.I[i],1))}
+ else if(R.u0){h+=ln('I','--i',`talon figé (pas d'action I) = <b>${f(R.I[i],1)} %</b>`);parts.push(f(R.I[i],1))}
+ if(p.dOn){h+=ln('D','--d',`= Kp × Td × pente = ${f(p.Kp,kd)} × ${f(p.Td,dec(P.tdstep))} × (${f(R.sl[i],2)} ${U}/s) = <b>${f(R.D[i],1)} %</b>`);parts.push(f(R.D[i],1))}
+ const sm=parts.map((s,j)=>j&&s[0]==='−'?'− '+s.slice(1):(j?'+ ':'')+s).join(' ');
+ h+=ln('u','--ink',`= ${sm} = <b>${f(R.uu[i],1)} %</b>${p.sat&&Math.abs(R.uu[i]-R.u[i])>0.05?` → limitée à <b>${f(R.u[i],0)} %</b>`:''}`);
+ if(p.dOn)h+=`<p class="note">Pente = ${p.dOnPV?'−dPV/dt':'de/dt'}${p.N?', filtrée (N = '+p.N+')':''}.</p>`;
+ return h;
+}
+function vals(i){
+ const p=cur,P=R.pr,K=P.K,m=p.manual??0,Ts=R.Tc,e=R.e[i],dI=p.iOn?p.Kp*Ts/p.Ti*e:0,V={};
+ V.u=f(m,0);V.dT=f(K*m,0);V.Tinf=f(P.pv0+K*m,0);V.T63=f(P.pv0+0.632*K*m,1);
+ V.Kp=f(p.Kp,2);V.KKp=f(K*p.Kp,2);V.eTh=f(180/(1+K*p.Kp),1);V.eSim=f(M.err,1);V.uInf=f(p.Kp*180/(1+K*p.Kp),1);
+ V.eDTh=f(240/(1+K*p.Kp),1);V.eDSim=p.door?f(M.dend,1)+' °C':'porte fermée';
+ V.Ti=f(p.Ti,1);V.Ki=f(p.Kp/p.Ti,3);V.tc=f(R.t[i],1);V.ec=fp(e,2);V.Iprev=f(R.I[i]-dI,2);V.Inew=f(R.I[i],2);
+ V.iNote=p.iOn?'':' (action I coupée : I reste à 0)';
+ V.Ibef=p.door?f(R.I[clamp(Math.round((P.tdist-0.5)/R.dt),0,R.t.length-1)],1):'—';V.Iend=p.door?f(R.I[R.I.length-1],1):'—';
+ V.Td=f(p.Td,1);V.sl=f(R.sl[i],2);V.Dc=f(R.D[i],1);V.tPred=f(R.t[i]+p.Td,1);V.pvPred=f(R.pv[i]-p.Td*R.sl[i],1);V.dNote=p.dOn?'':' Active l’action D pour voir le calcul.';
+ V.KpN=p.N?f(p.Kp*p.N,0):'∞';V.dNoise=f(p.Kp*p.Td*P.noise*Math.SQRT2/Ts,0);V.kick=f(p.Kp*p.Td*180/Ts,0);V.kickN=p.N?f(p.Kp*p.Td*180/(p.Td/p.N+Ts),0):V.kick;
+ V.Imx=f(M.Imx,0);
+ for(const el of $$('.cb:not([hidden]) [data-v]')){const k=el.dataset.v;if(k in V)el.textContent=V[k]}
+}
+function heat(T){const s=[[20,[52,56,62]],[110,[110,22,8]],[190,[214,62,0]],[250,[255,130,20]],[330,[255,214,120]]];if(T<=s[0][0])return'rgb(52,56,62)';for(let j=1;j<s.length;j++)if(T<=s[j][0]){const a=s[j-1],b=s[j],r=(T-a[0])/(b[0]-a[0]);return`rgb(${a[1].map((c,k)=>Math.round(c+(b[1][k]-c)*r)).join(',')})`}return'rgb(255,214,120)'}
+function picto(i){
+ const P=R.pr,u=clamp(R.u[i],0,100),open=cur.door&&R.t[i]>=P.tdist,y=R.pvT[i];let h='';
+ if(P.id==='four'){const g=Math.round(70+u*1.85),el=`rgb(${g},${Math.round(60+u*0.7)},${Math.round(60-u*0.5)})`;
+  h=`<rect x="2" y="4" width="60" height="44" rx="6" fill="#3a3e45" stroke="#6c7179"/><rect x="8" y="10" width="36" height="32" rx="3" fill="${heat(y)}"/><path d="M11 37l4-4 4 4 4-4 4 4 4-4 4 4 4-4" fill="none" stroke="${el}" stroke-width="2.2" stroke-linejoin="round"/><rect x="49" y="10" width="9" height="6" rx="1" fill="#ff6b2c"/><circle cx="53.5" cy="25" r="3" fill="#8b9099"/><circle cx="53.5" cy="35" r="3" fill="#8b9099"/>`;
+  if(open)h+=`<polygon points="8,10 22,4 22,49 8,42" fill="#4b5059" stroke="#9aa0a8"/>`}
+ else if(P.id==='moteur'){const a=(-135+clamp(y/1500,0,1.2)*270)*Math.PI/180;
+  h=`<rect x="4" y="12" width="34" height="28" rx="5" fill="#4b5059" stroke="#8a9099"/><path d="M10 12v28M16 12v28M22 12v28M28 12v28" stroke="#6c7179"/><rect x="38" y="22" width="8" height="8" fill="#8a9099"/>${open?'<rect x="46" y="16" width="14" height="20" rx="2" fill="#ff6b2c"/>':'<rect x="46" y="20" width="10" height="12" rx="2" fill="#6c7179"/>'}<circle cx="21" cy="26" r="9" fill="#121417" stroke="#9aa0a8"/><line x1="21" y1="26" x2="${(21+7*Math.cos(a)).toFixed(1)}" y2="${(26+7*Math.sin(a)).toFixed(1)}" stroke="#ff6b2c" stroke-width="2" stroke-linecap="round"/>`}
+ else{const lv=clamp(y/100,0,1),hy=8+36*(1-lv);
+  h=`<rect x="16" y="8" width="32" height="38" rx="3" fill="#2b2f35" stroke="#9aa0a8"/><rect x="17" y="${hy.toFixed(1)}" width="30" height="${(45-hy).toFixed(1)}" fill="#3d8bd9"/><path d="M2 5h22v6" fill="none" stroke="#9aa0a8" stroke-width="3"/><rect x="21" y="11" width="${(1+u/100*5).toFixed(1)}" height="${(4+u/12).toFixed(1)}" fill="#3d8bd9"/>${open?'<path d="M48 42h12" stroke="#3d8bd9" stroke-width="4"/>':''}`}
+ $('#picto').innerHTML=h;
+}
+function mets(){
+ const P=R.pr,U=P.unit,inst=M.osc==='instable',dd=P.dec+1;
+ const MT={
+  tinf:['Température finale',f(M.yinf,1)+' °C',Math.abs(M.yinf-200)<=2?'ok':''],
+  gap:['Écart à 200 °C',f(200-M.yinf,1)+' °C',''],
+  err:['Erreur statique',inst?'—':f(M.err,dd)+' '+U,''],
+  ov:['Dépassement',inst?'—':f(M.ov,1)+' %',''],
+  tr:['Temps de réponse à 5 %',inst||M.tr==null?'non stabilisé':f(M.tr,tdec())+' s',inst||M.tr==null?'warn':''],
+  osc:['Oscillations',M.ov<0.5&&M.osc==='amortie'?'aucune':{amortie:'amorties',entretenue:'entretenues',instable:'divergentes'}[M.osc],{amortie:'ok',entretenue:'warn',instable:'bad'}[M.osc]],
+  per:['Période mesurée',M.per&&M.osc!=='amortie'?f(M.per,1)+' s':'—',''],
+  dend:['Erreur après '+DOOR[P.id][2],cur.door&&!inst?f(M.dend,dd)+' '+U:'—',''],
+  dmax:['Écart max ('+DOOR[P.id][2]+')',cur.door&&!inst?f(M.dmax,P.dec)+' '+U:'—',''],
+  ustd:['Agitation de u',f(M.ustd,1)+' %',M.ustd<6?'ok':'warn'],
+  dpk:['Pic de D',f(M.dpk,0)+' %',Math.abs(M.dpk)>200?'bad':''],
+  imx:['Maximum de I',f(M.Imx,0)+' %',M.Imx>110?'bad':'']
+ };
+ $('#mets').innerHTML=CH[ci].mets.map(k=>{const v=MT[k];return`<div class="${v[2]}">${v[0]}<b class="num">${v[1]}</b></div>`}).join('');
+}
+function defi(){
+ const d=CH[ci].defi,cr=d.c(M,cur),all=cr.every(c=>c[1]),el=$('#defi');let won=false;
+ if(all&&!st.stars[ci]){st.stars[ci]=1;save();won=true}
+ el.innerHTML=`<h3>Défi ${ci+1}${st.stars[ci]?' <span class="star" aria-label="réussi">★</span>':''}</h3><p>${d.t}</p><ul>${cr.map(c=>`<li class="${c[1]?'ok':'no'}"><i aria-hidden="true">${c[1]?'✓':'✗'}</i><span>${c[0]}</span></li>`).join('')}</ul>${all?`<p class="win">${d.w}</p>`:''}`;
+ if(won){el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')}
+ stars();
+}
+function stars(){let n=0;$$('#nav [data-go]').forEach(b=>{const k=+b.dataset.go,s=!!st.stars[k];if(s)n++;b.querySelector('.st').textContent=s?'★':''});$('#score').innerHTML=`<b>★ ${n}</b> / ${CH.length} défis`}
+
+/* ---------- chapitre 7 : outils ---------- */
+const zK=$('#zKcr'),zT=$('#zTcr'),lam=$('#lam');
+const num=el=>parseFloat(String(el.value).replace(',','.'));
+function zMeas(){const el=$('#zMeas');if(cur.iOn||cur.dOn){el.textContent='Coupe les actions I et D pour faire l’essai de pompage.';return}
+ el.textContent=`P seul, Kp = ${f(cur.Kp,2)} : oscillations ${{amortie:'amorties',entretenue:'entretenues',instable:'divergentes'}[M.osc]}${M.per&&M.osc!=='amortie'?', période mesurée '+f(M.per,1)+' s':''}.`}
+function zUpd(){const K=num(zK),T=num(zT),ok=K>0&&T>0,w=(id,v,d)=>{$('#'+id).textContent=ok?f(v,d):'—'};
+ w('zPKp',0.5*K,2);w('zPIKp',0.45*K,2);w('zPITi',T/1.2,1);w('zPIDKp',0.6*K,2);w('zPIDTi',T/2,1);w('zPIDTd',T/8,2);$$('[data-zn]').forEach(b=>b.disabled=!ok)}
+zK.addEventListener('input',zUpd);zT.addEventListener('input',zUpd);
+$('#zTake').addEventListener('click',()=>{const m=$('#zMsg');if(cur.iOn||cur.dOn||M.osc==='amortie'||!M.per){m.textContent='Il faut d’abord des oscillations entretenues avec P seul (actions I et D coupées).';return}
+ zK.value=+cur.Kp.toFixed(3);zT.value=+M.per.toFixed(1);zUpd();m.textContent=`Mesure retenue : Kcr = ${f(cur.Kp,2)}, Tcr = ${f(M.per,1)} s.`});
+$$('[data-zn]').forEach(b=>b.addEventListener('click',()=>{const K=num(zK),T=num(zT),z=b.dataset.zn;if(!(K>0&&T>0))return;begin();
+ if(z==='P')Object.assign(cur,{Kp:+(0.5*K).toFixed(3),iOn:false,dOn:false});
+ if(z==='PI')Object.assign(cur,{Kp:+(0.45*K).toFixed(3),iOn:true,Ti:+(T/1.2).toFixed(2),dOn:false});
+ if(z==='PID')Object.assign(cur,{Kp:+(0.6*K).toFixed(3),iOn:true,Ti:+(T/2).toFixed(2),dOn:true,Td:+(T/8).toFixed(3)});
+ sync();run();commit()}));
+function lUpd(){const L=+lam.value;$('#oLam').textContent='λ = '+f(L,1)+' s';$('#lKp').textContent=f(10/(L+4),3);$('#lTr').textContent=f(4+3*L,0);setPct(lam)}
+lam.addEventListener('input',lUpd);
+$('#lamGo').addEventListener('click',()=>{const L=+lam.value;begin();Object.assign(cur,{Kp:+(10/(L+4)).toFixed(3),iOn:true,Ti:30,dOn:false});sync();run();commit()});
+
+/* ---------- chapitre 9 : SCL ---------- */
+const KWS=new Set('FUNCTION_BLOCK END_FUNCTION_BLOCK VAR_INPUT VAR_OUTPUT VAR_TEMP VAR END_VAR BEGIN IF THEN ELSE END_IF AND OR NOT RETURN VERSION Real Bool TRUE FALSE LIMIT'.split(' '));
+const esc=x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function hl(src){return src.split('\n').map(line=>{const i=line.indexOf('//'),code=i<0?line:line.slice(0,i),com=i<0?'':line.slice(i);
+ return esc(code).replace(/("[^"]*")|(#\w+)|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/g,(m,a,v,n,w)=>a?`<span class="s">${a}</span>`:v?`<span class="v">${v}</span>`:n?`<span class="n">${n}</span>`:KWS.has(w)?`<span class="k">${w}</span>`:m)+(com?`<span class="c">${esc(com)}</span>`:'')}).join('\n')}
+const SCL=$('#scl').textContent;$('#scl').innerHTML=hl(SCL);
+let OB='';
+const sc=x=>{const v=+(+x).toFixed(3);return Number.isInteger(v)?v+'.0':String(v)};
+function obCall(){const p=cur,Ts=p.Ts??R.pr.Ts,pad=' '.repeat(14);
+ OB=`// OB30 "Cyclic interrupt" : periode ${sc(Ts*1000).replace('.0','')} ms (proprietes de l'OB)\n"DB_PID_Four"(Consigne := "Four_Consigne",\n${pad}Mesure := "TT101_Temperature",\n${pad}Kp := ${sc(p.Kp)},\n${pad}Ti := ${p.iOn?sc(p.Ti):'0.0'},\n${pad}Td := ${p.dOn?sc(p.Td):'0.0'},\n${pad}N := ${sc(p.N||0)},\n${pad}Ts := ${sc(Ts)},\n${pad}Manuel := "Four_Manu",\n${pad}SortieManu := "Four_SortieManu",\n${pad}Sortie => "Four_Puissance");`;
+ $('#obCall').innerHTML=hl(OB)}
+function trace(){const cy=R.cyc,n=8;if(!cy||cy.length<n)return;const j0=clamp(Math.round(tc/R.Tc),0,cy.length-n);
+ let h='<thead><tr><th>Cycle</th><th>t (s)</th><th>SP</th><th>PV</th><th>e</th><th style="color:var(--p)">P</th><th style="color:var(--i)">I</th><th style="color:var(--d)">D</th><th>u calculée</th><th>Sortie</th></tr></thead><tbody>';
+ for(let j=j0;j<j0+n;j++){const r=cy[j];h+=`<tr class="${r[9]?'fz':''}"><td>${j}</td><td>${f(r[0],1)}</td><td>${f(r[1],1)}</td><td>${f(r[2],2)}</td><td>${f(r[3],2)}</td><td>${f(r[4],2)}</td><td>${f(r[5],2)}</td><td>${f(r[6],2)}</td><td>${f(r[7],1)}${r[9]?'<span class="tag">gel</span>':''}</td><td><b>${f(r[8],1)}</b></td></tr>`}
+ $('#trace').innerHTML=h+'</tbody>'}
+$('#trPrev').addEventListener('click',()=>{tc=Math.max(0,tc-8*R.Tc);st.tc[ci]=tc;curUpd()});
+$('#trNext').addEventListener('click',()=>{tc=Math.min(Hd(),tc+8*R.Tc);st.tc[ci]=tc;curUpd()});
+async function copyTxt(txt,pre,msg){try{await navigator.clipboard.writeText(txt);msg.textContent='Copié dans le presse-papiers.'}catch(e){const sel=getSelection(),r=document.createRange();r.selectNodeContents(pre);sel.removeAllRanges();sel.addRange(r);msg.textContent='Code sélectionné : copie-le avec Ctrl+C, ou « Copier » sur iPhone et iPad.'}}
+$('#sclCopy').addEventListener('click',()=>copyTxt(SCL,$('#scl'),$('#sclMsg')));
+$('#obCopy').addEventListener('click',()=>copyTxt(OB,$('#obCall'),$('#obMsg')));
+$('#sclDl').addEventListener('click',()=>{try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([SCL.replace(/\n/g,'\r\n')],{type:'text/plain'}));a.download='FB_PID_Pedago.scl';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);$('#sclMsg').textContent='Fichier enregistré dans tes téléchargements.'}catch(e){$('#sclMsg').textContent='Téléchargement impossible ici : utilise « Copier le code ».'}});
+
+/* ---------- navigation ---------- */
+function go(n,scroll){
+ if(anim){cancelAnimationFrame(anim);anim=null;setPlay(false)}
+ if(cur){st.by[ci]={...cur};st.tc[ci]=tc}
+ ci=n;cur={...BASE,...CH[n].init,...(st.by[n]||{})};
+ $$('.cb').forEach(el=>{el.hidden=+el.dataset.ch!==n});
+ $$('#nav [data-go]').forEach(b=>b.setAttribute('aria-current',String(+b.dataset.go===n)));
+ ghost=null;base=null;live=false;tc=st.tc[n]??CH[n].tc;
+ renderCtrls();run();base=R;
+ $('#prev').disabled=n===0;$('#next').disabled=n===CH.length-1;
+ if(location.hash.slice(1)!==CH[n].id){try{history.replaceState(null,'','#'+CH[n].id)}catch(e){location.hash=CH[n].id}}
+ if(scroll){const top=$('.chead').getBoundingClientRect().top;if(top<0||top>innerHeight*0.6)$('.chead').scrollIntoView({block:'start'});const b=$(`#nav [data-go="${n}"]`);b.scrollIntoView({block:'nearest',inline:'nearest'})}
+ save();
+}
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)go(+b.dataset.go,true)});
+$('#prev').addEventListener('click',()=>ci>0&&go(ci-1,true));
+$('#next').addEventListener('click',()=>ci<CH.length-1&&go(ci+1,true));
+$('#reset').addEventListener('click',()=>{begin();cur={...BASE,...CH[ci].init};tc=CH[ci].tc;$$(`.cb[data-ch="${ci}"] .steps li`).forEach(l=>l.classList.remove('seen'));renderCtrls();run();commit()});
+addEventListener('hashchange',()=>{const n=CH.findIndex(c=>c.id===location.hash.slice(1));if(n>=0&&n!==ci)go(n,true)});
+
+/* ---------- temps, lecture, repli ---------- */
+$('#tcur').addEventListener('input',e=>{tc=+e.target.value;st.tc[ci]=tc;curUpd()});
+for(const fig of [$('#fPV'),$('#fU')]){let down=false;
+ const set=e=>{const r=fig.getBoundingClientRect();tc=clamp((e.clientX-r.left-G.ml)/(r.width-G.ml-G.mr)*Hd(),0,Hd());curUpd()};
+ fig.addEventListener('pointerdown',e=>{down=true;set(e)});fig.addEventListener('pointermove',e=>{if(down)set(e)});
+ fig.addEventListener('pointercancel',()=>{down=false});addEventListener('pointerup',()=>{if(down){down=false;st.tc[ci]=tc}})}
+function setPlay(on){const b=$('#play');b.setAttribute('aria-label',on?'Pause':'Lecture');b.innerHTML=on?'<svg viewBox="0 0 16 16"><path d="M3 2h3.5v12H3zM9.5 2H13v12H9.5z"/></svg>':'<svg viewBox="0 0 16 16"><path d="M3 1.5v13l11-6.5z"/></svg>'}
+$('#play').addEventListener('click',()=>{
+ if(anim){cancelAnimationFrame(anim);anim=null;setPlay(false);return}
+ const E=Hd();if(matchMedia('(prefers-reduced-motion: reduce)').matches){tc=E;curUpd();return}
+ if(tc>=E-1e-6)tc=0;let last=performance.now();const sp=E/9;setPlay(true);
+ const step=now=>{tc=Math.min(E,tc+(now-last)/1000*sp);last=now;curUpd();if(tc<E)anim=requestAnimationFrame(step);else{anim=null;setPlay(false);st.tc[ci]=tc}};
+ anim=requestAnimationFrame(step)});
+$('#fold').addEventListener('click',()=>{const b=$('#fold'),f2=$('#viz').classList.toggle('folded');b.setAttribute('aria-label',f2?'Afficher les courbes':'Réduire les courbes');b.setAttribute('aria-expanded',String(!f2))});
+
+/* ---------- démarrage ---------- */
+const ro=new ResizeObserver(()=>{if(R){drawPV();drawU();drawPVc();drawUc()}});
+ro.observe($('#fPV'));ro.observe($('#fU'));
+lUpd();zUpd();
+const h0=CH.findIndex(c=>c.id===location.hash.slice(1));
+go(h0>=0?h0:0,false);
+}
+</script>
+
+</body>
+</html>
